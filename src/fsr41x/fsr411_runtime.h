@@ -983,7 +983,7 @@ private:
     id<MTLSamplerState> sampler_ = nil;
     id<MTLTexture> exposureOne_ = nil;
     // Simd probe result per Runtime (one device): -1 unknown, 0 failed, 1 ok.
-    int simdVerified_ = -1, winogradVerified_ = -1;
+    int simdVerified_ = -1, winogradVerified_ = -1, simdFp32_ = -1;
     int mppEnabled_ = -1;
     std::map<std::pair<int,bool>,uint32_t> mppVerified_; // tiled no-compile source may be an older revision
     bool simdFailed_ = false;
@@ -1090,6 +1090,36 @@ private:
             return false;
         }
         winogradVerified_ = 1; return true;
+    }
+    // Proof-gated FP32 epilogues on the SIMD kernels, using the same per-pass
+    // proof as the M5 MPP path (prove_fp32_epilogues): every numerator is an
+    // exact float integer <= 2^24, so results are byte-identical to INT32.
+    // Read once per Runtime; FSR4_SIMD_FP32=0 (false/off/no) keeps INT32.
+    bool simd_fp32_enabled() {
+        if (simdFp32_ < 0) {
+            const char *setting = std::getenv("FSR4_SIMD_FP32");
+            simdFp32_ = !(setting && (!std::strcmp(setting, "0") || !strcasecmp(setting, "false") ||
+                                      !strcasecmp(setting, "off") || !strcasecmp(setting, "no")));
+        }
+        return simdFp32_ == 1;
+    }
+    // Proven stages worth converting, per SIMD kernel. Measured on Apple M4
+    // Max with paired in-process A/B (fsr411_simd_bench --ab-fp32 --fp32-mask):
+    // INT32 epilogue work can overlap the FP pipe the matrix products saturate,
+    // so FP32 only pays off where it removes enough instructions. CNB keeps
+    // its INT32 residual (direct CNB also its expansion), direct FNB keeps its
+    // residual, downsample stays INT32 (neutral).
+    static uint32_t simd_fp32_policy(const std::string &name) {
+        static const std::string suffix = "_winograd";
+        const bool winograd = name.size() > suffix.size() &&
+            name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+        const std::string base = winograd ? name.substr(0, name.size() - suffix.size()) : name;
+        if (base == "fsr411_simd_cnb") return winograd ? kFp32FirstConv | kFp32Expansion : kFp32FirstConv;
+        if (base == "fsr411_simd_fnb32" || base == "fsr411_simd_fnb64")
+            return kFp32FirstConv | kFp32Expansion | (winograd ? kFp32Residual : 0u);
+        if (base == "fsr411_simd_ct32" || base == "fsr411_simd_ct64")
+            return kFp32FirstConv | kFp32Expansion | kFp32Residual | kFp32Transpose;
+        return 0;
     }
     // All values are exact half integers and every 2*8-term sum is < 2^24.
     // This confirms products are formed and summed in float on this GPU;
@@ -1594,8 +1624,10 @@ private:
         if (!lib) { error=metal_error(e); return false; }
         if (useSimd && !verify_simd(lib,error)) return false;
         s.mppFeatures=useMpp?verify_mpp(lib,s.tier,s.neuralTileSize!=0):0;
-        // Exact F(2x2,3x3) for all 3x3 blocks (CNB16, FNB32, CT32, FNB64, CT64)
+        // Exact F(2x2,3x3) for the 3x3 blocks CNB16, FNB32, CT32 and FNB64
         // that pass the per-pass lossless bound gate. DS blocks stay direct.
+        // CT64 stays direct: its Winograd variant measured 11-15% slower on
+        // Apple M4 Max (fsr411_simd_bench, 1080 and 2160 tiers).
         const bool winogradDevice=useSimd && verify_winograd(lib);
         std::vector<_Float16> transformed;
         std::map<std::string,id<MTLComputePipelineState>> states;
@@ -1639,7 +1671,7 @@ private:
             const bool winogradWide = (name=="fsr411_simd_cnb" || name=="fsr411_simd_fnb32" || name=="fsr411_simd_ct32")
                 && [dispatch[@"tile"][0] unsignedIntValue]==32 && [dispatch[@"tile"][1] unsignedIntValue]==4
                 && [dispatch[@"threads"] unsignedIntValue]==128;
-            const bool winogradNf64 = (name=="fsr411_simd_fnb64" || name=="fsr411_simd_ct64")
+            const bool winogradNf64 = name=="fsr411_simd_fnb64"
                 && [dispatch[@"tile"][0] unsignedIntValue]==16 && [dispatch[@"tile"][1] unsignedIntValue]==4
                 && [dispatch[@"threads"] unsignedIntValue]==128;
             if (winogradDevice && ([entry[@"kind"] isEqual:@"cnb"] || [entry[@"kind"] isEqual:@"fnb"] || [entry[@"kind"] isEqual:@"ct"])
@@ -1651,6 +1683,8 @@ private:
                     if (winogradNf64) np.threads=64u;
                 } else fsr4_logf("FSR 4.1 simd: pass %s keeps direct 3x3 (Winograd bound %u >= 2^24 or invalid)",utf8(key).c_str(),bound);
             }
+            if (useSimd && ![entry[@"kind"] isEqual:@"ds"] && simd_fp32_enabled())
+                np.fp32Epilogues=prove_fp32_epilogues(weights.bytes,weights.length,np.parameters,s.modelLite)&simd_fp32_policy(name);
             if([key intValue]==13 && !s.modelLite && !post_cnb_tensors_match_layout(np.parameters,s.scratchLayout)) {
                 error="native 4.1.1 POST CNB tensors do not match the scratch layout";return false;
             }
@@ -1681,6 +1715,10 @@ private:
             if (!s.winogradWeights) { error="cannot allocate simd Winograd weights"; return false; }
             unsigned count=0; for (const auto &n:s.native) count+=n.second.winograd;
             fsr4_logf("FSR 4.1 simd: exact Winograd 3x3 in %u of %zu neural passes",count,s.native.size());
+        }
+        if (useSimd) {
+            unsigned count=0; for (const auto &n:s.native) count+=n.second.fp32Epilogues!=0;
+            if (count) fsr4_logf("FSR 4.1 simd: proven FP32 epilogues in %u of %zu neural passes",count,s.native.size());
         }
         if(s.mppFastPasses) fsr4_logf("FSR INT8 MPP: register-only chains in %u of %zu neural passes",s.mppFastPasses,s.native.size());
         return s.nativeWeights && !s.native.empty();

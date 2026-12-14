@@ -117,6 +117,79 @@ frame) and an INT8-staged downsample (`*_compact`, half the threadgroup
 memory, exact, no gain on M5; worth measuring on M1-M4 with
 `fsr411_simd_bench --compact-ds`).
 
+## Apple M4 Max measurements, 2026-12-14
+
+First measurements on real pre-M5 hardware: Apple M4 Max (32-core GPU),
+macOS 27.2.1, AC power, thermal state nominal throughout. Two changes:
+
+- **Proof-gated FP32 epilogues on the SIMD kernels.** The SIMD backend now
+  uses the per-pass proof the M5 MPP kernels already rely on
+  (`fsr411::prove_fp32_epilogues`): every biased accumulator plus shifted
+  residual is an exact float integer of magnitude at most 2^24, there are no
+  left accumulator shifts and no flags other than ReLU-before-round on the
+  expansion. Requantization then runs as `rint((acc + bias) * 2^-shift)`
+  plus clamp instead of the INT32 shift/round sequence, and is bit-identical.
+  Stages without the proof (for example Lossy half-up rounding) keep INT32.
+  Which proven stages pay off depends on the kernel, because INT32 epilogue
+  work can overlap the FP pipe that the matrix products saturate. The
+  runtime policy (`simd_fp32_policy`) was chosen from a paired ablation
+  (`fsr411_simd_bench --ab-fp32 --fp32-mask N`):
+
+  | Kernel | Winograd | Direct |
+  | --- | --- | --- |
+  | CNB16 | first conv, expansion | first conv |
+  | FNB32 / FNB64 | first conv, expansion, residual | first conv, expansion |
+  | CT32 / CT64 | all four stages | all four stages |
+  | DS | INT32 (neutral) | INT32 (neutral) |
+
+  `FSR4_SIMD_FP32=0` (or `false`/`off`/`no`), set before launch, keeps INT32.
+  The log line `proven FP32 epilogues in N of M neural passes` shows when it
+  is active.
+- **CT64 keeps direct 3x3.** Its Winograd variant was 11-15% slower on M4 Max
+  (2160 tier, INT32 epilogues: 1.141 vs 0.879 ms; FP32: 0.973 vs 0.836 ms).
+  CNB16, FNB32, CT32 and FNB64 keep Winograd.
+
+Isolated neural passes, 2160 tier, paired in one process, Winograd kernels,
+every proven stage in FP32 (before the per-kernel policy was applied):
+
+| Pass | Kind | INT32 | FP32 | Change |
+| --- | --- | ---: | ---: | ---: |
+| 9 | CT64 | 1.141 ms | 0.973 ms | -14.6% |
+| 11 | CT32 | 0.882 ms | 0.779 ms | -11.7% |
+| 4 | FNB32 | 0.619 ms | 0.561 ms | -9.4% |
+| 7, 8 | FNB64 | 0.612 ms | 0.588 ms | -3.9% |
+| 2, 12, post_cnb | CNB16 | 0.950-0.996 ms | 0.921-0.963 ms | -3.1 to -3.8% |
+| 1 | CNB16 | 0.842 ms | 0.851 ms | +1.0% |
+| all 13 passes | | 9.152 ms | 8.684 ms | -5.1% |
+
+Full frame, Exact (`--fsr-version 4.1.1 --profile exact --simd`), original
+and changed CLI built from the same commit and alternated ABBA, 3 x 15
+measured sequences each (315 non-reset frames), median GPU command buffer.
+Outputs were byte-identical to the original at every size:
+
+| Input -> output | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| 1280x720 -> 1920x1080 | 3.470 ms | 3.273 ms | -5.7% |
+| 1920x1080 -> 2560x1440 | 5.830 ms | 5.555 ms | -4.7% |
+| 2560x1440 -> 3840x2160 | 12.434 ms | 11.999 ms | -3.5% |
+| 1920x1080 -> 3840x2160 | 12.440 ms | 12.007 ms | -3.5% |
+
+The network runs at half the output resolution, so both 4K rows cost the
+same. At 4K, PRE (1.84 ms), POST (1.42 ms) and POST CNB (1.01 ms) are about
+35% of the frame; PRE and POST are strict-float translated shaders and were
+not changed. Lite and retrained Lossy 4.1.2 need the AMD DLL and the
+fetched weights and were not measured here; they share these kernels and
+the runtime policy. M1-M3 may favour different stages; rerun the ablation
+there before changing the policy.
+
+Validation on M4 Max: `fsr411_native_test --simd-fp32` and
+`--simd-winograd-fp32` (now part of `make test-fsr411-simd-winograd`)
+passed 52 cases each against the CPU integer oracle for Exact Normal at
+1080/2160/4320, Exact Ultra Performance at 1080/2160 and legacy Lossy
+Normal/Ultra Performance at 1080;
+`make test-fsr411-simd`, `make test-fsr411-simd-quantize` and the direct vs
+Winograd `fsr411_simd_ab` identity check also passed.
+
 ## Validation and use
 
 Import Lite and obtain the trained Lossy weights first, as described in the

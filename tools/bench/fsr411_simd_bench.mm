@@ -46,13 +46,17 @@ static id<MTLComputePipelineState> pipeline(id<MTLDevice> dev, id<MTLLibrary> li
 
 int main(int argc, char **argv) {
     @autoreleasepool { try {
-        require(argc >= 3, "usage: fsr411_simd_bench ROOT NATIVE_DIR [--compare-root OLD_ROOT] [--winograd] [--compact-ds] [--legacy-pipeline] [--mb16 N] [--mb32 N] [--mb64 N] [--rounds N]");
-        bool legacy = false, winograd = false, compactDs = false; unsigned rounds = 12;
-        unsigned mb16 = 4, mb32 = 4, mb64 = 2; NSString *compareRoot = nil;
+        require(argc >= 3, "usage: fsr411_simd_bench ROOT NATIVE_DIR [--compare-root OLD_ROOT] [--winograd] [--compact-ds] [--fp32-epilogues] [--ab-fp32] [--fp32-mask N] [--legacy-pipeline] [--mb16 N] [--mb32 N] [--mb64 N] [--rounds N]");
+        bool legacy = false, winograd = false, compactDs = false, fp32 = false, abFp32 = false; unsigned rounds = 12;
+        unsigned mb16 = 4, mb32 = 4, mb64 = 2, fp32Mask = ~0u; NSString *compareRoot = nil;
         for (int i = 3; i < argc; ++i) {
             if (!std::strcmp(argv[i], "--legacy-pipeline")) legacy = true;
             else if (!std::strcmp(argv[i], "--winograd")) winograd = true;
             else if (!std::strcmp(argv[i], "--compact-ds")) compactDs = true;
+            else if (!std::strcmp(argv[i], "--fp32-epilogues")) fp32 = true;
+            // Paired in-process A/B of the same kernels: previous = INT32
+            // epilogues, current = proof-gated FP32 epilogues.
+            else if (!std::strcmp(argv[i], "--ab-fp32")) fp32 = abFp32 = true;
             else if (!std::strcmp(argv[i], "--compare-root")) {
                 require(i+1 < argc, "missing comparison root"); compareRoot = @(argv[++i]);
             } else {
@@ -64,11 +68,13 @@ int main(int argc, char **argv) {
                 else if (flag == "--mb32") mb32 = value;
                 else if (flag == "--mb64") mb64 = value;
                 else if (flag == "--rounds") rounds = value;
+                else if (flag == "--fp32-mask") fp32Mask = value;
                 else throw std::runtime_error("unknown flag: " + flag);
             }
         }
         require(mb16 <= 16 && mb32 <= 8 && mb64 <= 8, "matrix block count too large");
         require(!winograd || (mb16 == 4 && mb32 == 4), "Winograd uses the unchanged 32x4 tile");
+        require(!(abFp32 && compareRoot), "--ab-fp32 and --compare-root are exclusive");
         NSString *root = @(argv[1]), *dir = @(argv[2]); NSError *error = nil;
         id<MTLDevice> dev; auto queue = device_queue(dev, MTLGPUFamilyApple7, "Apple7+ Metal GPU required");
         const auto thermalStart = NSProcessInfo.processInfo.thermalState;
@@ -109,7 +115,11 @@ int main(int argc, char **argv) {
             auto p = pass_params(entry, params);
             const bool post = [key isEqual:@"post_cnb"], ct = [entry[@"kind"] isEqual:@"ct"], ds = [entry[@"kind"] isEqual:@"ds"];
             const bool useWinograd = [winogradPasses containsObject:key];
-            const auto metadata = fsr411::specialize_metadata(p,post);
+            // Proof-gated FP32 epilogues, as the runtime selects them. The
+            // --compare-root shader ignores these pipeline-only bits.
+            const bool lite = [manifest[@"model"] isEqual:@"lite"] || [manifest[@"fsr_version"] isEqual:@"4.1.2"];
+            const uint32_t fp32Bits = !fp32 || ds ? 0u : fsr411::prove_fp32_epilogues(weights.bytes,weights.length,p,lite) & fp32Mask;
+            const auto metadata = fsr411::specialize_metadata(p,post,fp32Bits);
             auto values = [MTLFunctionConstantValues new];
             [values setConstantValues:metadata.values type:MTLDataTypeUInt4 withRange:NSMakeRange(0,fsr411::kPassSpecializationCount)];
             NSString *name = entry[@"simd"][@"function"];
@@ -119,6 +129,12 @@ int main(int argc, char **argv) {
             const unsigned currentThreads = (useWinograd && nf == 64) ? 64 : 128;
             auto current = pipeline(dev,lib,name,values,legacy,currentThreads);
             auto before = beforeLib ? pipeline(dev,beforeLib,entry[@"simd"][@"function"],values,legacy,128) : nil;
+            if (abFp32) {
+                const auto integer = fsr411::specialize_metadata(p,post,0u);
+                auto integerValues = [MTLFunctionConstantValues new];
+                [integerValues setConstantValues:integer.values type:MTLDataTypeUInt4 withRange:NSMakeRange(0,fsr411::kPassSpecializationCount)];
+                before = pipeline(dev,lib,name,integerValues,legacy,currentThreads);
+            }
             if (post) p.output.offset += postOffset;
             const unsigned mb = ds ? (nf == 16 ? mb32 : mb64) : nf == 16 ? mb16 : nf == 32 ? mb32 : mb64;
             const unsigned w = ct ? p.input.width : p.output.width, h = ct ? p.input.height : p.output.height;
@@ -133,9 +149,10 @@ int main(int argc, char **argv) {
                     [enc setComputePipelineState:v ? before : current];
                     [enc setBuffer:scratch offset:0 atIndex:0]; [enc setBuffer:wb offset:0 atIndex:1];
                     [enc setBuffer:wh offset:0 atIndex:3]; [enc setBytes:&p length:sizeof(p) atIndex:2];
-                    if (!v && useWinograd) [enc setBuffer:wg offset:0 atIndex:4];
-                    const unsigned tx = v ? beforeX : 8*mb, ty = v ? beforeY : 4;
-                    const unsigned threads = v ? 128 : currentThreads;
+                    const bool baselineShape = v && !abFp32;
+                    if (!baselineShape && useWinograd) [enc setBuffer:wg offset:0 atIndex:4];
+                    const unsigned tx = baselineShape ? beforeX : 8*mb, ty = baselineShape ? beforeY : 4;
+                    const unsigned threads = baselineShape ? 128 : currentThreads;
                     for (unsigned k = 0; k < batch; ++k)
                         [enc dispatchThreadgroups:MTLSizeMake((w+tx-1)/tx,(h+ty-1)/ty,1) threadsPerThreadgroup:MTLSizeMake(threads,1,1)];
                     [enc endEncoding]; [cb commit]; [cb waitUntilCompleted];
@@ -146,7 +163,7 @@ int main(int argc, char **argv) {
             NSMutableDictionary *row = [@{@"pass":key,@"kind":entry[@"kind"],@"channels":@(nf),@"tile":@[@(8*mb),@4],
                 @"median_ms":@(median(times[0])),@"min_ms":@(*std::min_element(times[0].begin(),times[0].end())),
                 @"samples_ms":numbers(times[0]),@"threadgroup_bytes":@(current.staticThreadgroupMemoryLength),
-                @"pipeline_max_threads":@(current.maxTotalThreadsPerThreadgroup),@"winograd":@(useWinograd),
+                @"pipeline_max_threads":@(current.maxTotalThreadsPerThreadgroup),@"winograd":@(useWinograd),@"fp32_epilogues":@(fp32Bits),
                 @"thermal_state":@(NSProcessInfo.processInfo.thermalState)} mutableCopy];
             if (before) {
                 std::vector<double> ratios;
@@ -162,9 +179,9 @@ int main(int argc, char **argv) {
         }
         NSDictionary *report = @{@"device":dev.name,@"model":manifest[@"fsr_version"]?:@"4.1.1",
             @"profile":manifest[@"profile"],@"tier":manifest[@"tier"],@"legacy_pipeline":@(legacy),
-            @"winograd":@(winograd),@"compact_ds":@(compactDs),@"root":root,@"compare_root":compareRoot?:[NSNull null],
+            @"winograd":@(winograd),@"compact_ds":@(compactDs),@"fp32_epilogues":@(fp32),@"root":root,@"compare_root":compareRoot?:[NSNull null],
             @"scope":@"isolated neural passes; 8 dispatches per GPU command buffer; compilation excluded",
-            @"comparison_order":beforeLib?@"alternating current/previous and previous/current each pair":@"single variant",
+            @"comparison_order":(beforeLib||abFp32)?@"alternating current/previous and previous/current each pair":@"single variant",
             @"low_power_mode":@(lowPower),@"thermal_state_start":@(thermalStart),
             @"thermal_state_end":@(NSProcessInfo.processInfo.thermalState),@"warmup_pairs":@(warmups),
             @"rounds":@(rounds),@"passes":results};

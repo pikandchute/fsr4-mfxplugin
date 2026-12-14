@@ -78,12 +78,53 @@ __attribute__((always_inline)) inline int2 finish2(int2 acc, int2 bias, int2 res
     return clamp(value, int2(-128), int2(127));
 }
 
+// Host-proven FP32 epilogues: the same per-pass proof as the M5 MPP kernels
+// (fsr411::prove_fp32_epilogues). For every output column, |bias| +
+// |shifted residual| + 128 * sum|w| <= 2^24, there are no left accumulator
+// shifts and no flags other than ReLU-before-round on the expansion. Every numerator is therefore an exact float integer, scaling by
+// 2^-rightShift is exact, and rint() is the INT32 ties-to-even shift bit for
+// bit. Without the proof bit (or unspecialized) the INT32 sequence runs.
+template <uint PROOF>
+__attribute__((always_inline)) inline bool fp32_epilogue() {
+#if FSR411_SPECIALIZE
+    return (fsr411Spec3.w & PROOF) != 0u;
+#else
+    return false;
+#endif
+}
+
+__attribute__((always_inline)) inline float pow2_negative(uint bits) {
+    return as_type<float>((127u - bits) << 23u);
+}
+
+// No residual: first convolution and ReLU expansion.
+// rint(max(x, 0)) == max(rint(x), 0), so ReLU folds into the lower clamp.
+template <uint PROOF>
+__attribute__((always_inline)) inline half2 quantize2(float2 acc, int2 bias, fsr411::Epilogue q) {
+    if (fp32_epilogue<PROOF>()) {
+        const float2 value = rint((acc + float2(bias)) * pow2_negative(q.rightShift));
+        return half2(clamp(value, (q.flags & fsr411::kReluBeforeRound) ? 0.0f : -128.0f, 127.0f));
+    }
+    return half2(finish2(int2(acc), bias, int2(0), q));
+}
+
+// Residual or skip epilogue. The proof bounds the combined numerator.
+template <uint PROOF>
+__attribute__((always_inline)) inline int2 quantize2_residual(float2 acc, int2 bias, float2 residual, fsr411::Epilogue q) {
+    if (fp32_epilogue<PROOF>()) {
+        const float2 numerator = fma(residual, float(1u << q.residualShift), acc + float2(bias));
+        return int2(clamp(rint(numerator * pow2_negative(q.rightShift)), -128.0f, 127.0f));
+    }
+    return finish2(int2(acc), bias, int2(residual), q);
+}
+
 // Requantize one accumulator fragment into an INT8-valued half fragment.
+template <uint PROOF>
 __attribute__((always_inline)) inline hmat requant(thread fmat &acc, int2 bias, fsr411::Epilogue q) {
-    const int2 value = finish2(int2(acc.thread_elements()[0], acc.thread_elements()[1]), bias, int2(0), q);
+    const half2 value = quantize2<PROOF>(float2(acc.thread_elements()[0], acc.thread_elements()[1]), bias, q);
     hmat r;
-    r.thread_elements()[0] = half(value.x);
-    r.thread_elements()[1] = half(value.y);
+    r.thread_elements()[0] = value.x;
+    r.thread_elements()[1] = value.y;
     return r;
 }
 
@@ -163,8 +204,9 @@ __attribute__((always_inline)) inline hmat half_fragment(half2 value) {
     result.thread_elements()[1] = value.y;
     return result;
 }
+template <uint PROOF>
 __attribute__((always_inline)) inline hmat requant_values(float2 acc, int2 bias, fsr411::Epilogue q) {
-    return half_fragment(half2(finish2(int2(acc), bias, int2(0), q)));
+    return half_fragment(quantize2<PROOF>(acc, bias, q));
 }
 
 // Exact F(2x2,3x3). Compile-time transform coordinates avoid dynamically
@@ -330,10 +372,10 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
                 const int2 b01 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px+1u,y),ch);
                 const int2 b10 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px,y+1u),ch);
                 const int2 b11 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px+1u,y+1u),ch);
-                a1[0][2u*b+n] = requant_values(n == 0u ? v.p00.xy : v.p00.zw, b00, p.q[0]);
-                a1[1][2u*b+n] = requant_values(n == 0u ? v.p01.xy : v.p01.zw, b01, p.q[0]);
-                a1[2][2u*b+n] = requant_values(n == 0u ? v.p10.xy : v.p10.zw, b10, p.q[0]);
-                a1[3][2u*b+n] = requant_values(n == 0u ? v.p11.xy : v.p11.zw, b11, p.q[0]);
+                a1[0][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p00.xy : v.p00.zw, b00, p.q[0]);
+                a1[1][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p01.xy : v.p01.zw, b01, p.q[0]);
+                a1[2][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p10.xy : v.p10.zw, b10, p.q[0]);
+                a1[3][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p11.xy : v.p11.zw, b11, p.q[0]);
             }
         } else {
             fmat acc[MB][2];
@@ -364,7 +406,7 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
                 for (uint m = 0; m < MB; ++m) {
                     const uint px = uint(x0) + m * 8u + lo.y;
                     const int2 bias = load_bias2(weights, fsr411::first_tap_bias_offset(p,px,y),ch);
-                    a1[m][2u * b + n] = requant(acc[m][n], bias, p.q[0]);
+                    a1[m][2u * b + n] = requant<fsr411::kFp32FirstConv>(acc[m][n], bias, p.q[0]);
                 }
             }
         }
@@ -397,7 +439,7 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
             fmat e = zero();
 #pragma clang loop unroll(full)
             for (uint kb = 0; kb < KB; ++kb) simdgroup_multiply_accumulate(e, a1[m][kb], w[kb], e);
-            a2[m] = requant(e, bias, p.q[1]);
+            a2[m] = requant<fsr411::kFp32Expansion>(e, bias, p.q[1]);
         }
 #pragma clang loop unroll(full)
         for (uint ob = 0; ob < KB; ++ob) {
@@ -422,8 +464,8 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
             const uint px = WINOGRAD ? 2u * lo.y + (m & 1u) : m * 8u + lo.y;
             const uint py = WINOGRAD ? m / 2u : 0u;
             threadgroup const half *r = ch < BC ? centre + (py * WW + px) * BC + ch : bypass + (py * TW + px) * BY + (ch - BC);
-            const int2 value = finish2(int2(out[m][ob].thread_elements()[0], out[m][ob].thread_elements()[1]),
-                                      bias, int2(r[0], r[1]), q);
+            const int2 value = quantize2_residual<fsr411::kFp32Residual>(
+                float2(out[m][ob].thread_elements()[0], out[m][ob].thread_elements()[1]), bias, float2(r[0], r[1]), q);
             if (UPSAMPLE) {
                 a3[m][ob].thread_elements()[0] = half(value.x);
                 a3[m][ob].thread_elements()[1] = half(value.y);
@@ -456,10 +498,11 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
             const uint iy = y + (WINOGRAD ? m / 2u : 0u);
             const uint ox = ix * 2u + (tap & 1u), oy = iy * 2u + (tap >> 1u);
             if (ix >= p.input.width || iy >= p.input.height || ox >= p.output.width || oy >= p.output.height) continue;
-            int2 residual(0);
+            float2 residual(0.0f);
             if (ox < p.skip.width && oy < p.skip.height)
-                residual = int2(as_type<char2>(*(device const ushort *)(scratch + fsr411::tensor_address(p.skip, ox, oy, oc))));
-            const int2 value = finish2(int2(t.thread_elements()[0], t.thread_elements()[1]), bias, residual, q);
+                residual = float2(as_type<char2>(*(device const ushort *)(scratch + fsr411::tensor_address(p.skip, ox, oy, oc))));
+            const int2 value = quantize2_residual<fsr411::kFp32Transpose>(
+                float2(t.thread_elements()[0], t.thread_elements()[1]), bias, residual, q);
             *(device ushort *)(scratch + fsr411::tensor_address(p.output, ox, oy, oc)) = pack2(value.x, value.y);
         }
     }
