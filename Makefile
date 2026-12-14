@@ -331,6 +331,7 @@ $(eval $(call compile_mm,build/tests/fsr411_simd_bench,tools/bench/fsr411_simd_b
 # Exact F(2x2,3x3) for the pre-M5 SIMD backend. CPU proof of the weight
 # transform and bound gate, then raw (pre-quantization) and full-block GPU
 # parity against the CPU integer oracle for every eligible real model.
+# The *-fp32 modes also enable every proven FP32 epilogue stage.
 build/tests/fsr411_winograd_weights_test: tests/fsr411/fsr411_winograd_weights_test.cpp src/fsr41x/fsr411_simd_weights.h src/fsr41x/fsr411_model.h Makefile
 	mkdir -p build/tests
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -mmacosx-version-min=$(FSR4_MIN_MACOS) $(SRC_INC) $< -o $@
@@ -344,6 +345,8 @@ test-fsr411-simd-winograd: build/tests/fsr411_winograd_weights_test build/tests/
 	  test -f build/$$dir/fsr411_native_manifest.json || { echo "missing build/$$dir; import/generate models first"; exit 1; }; \
 	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-winograd; \
 	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-compact-ds; \
+	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-fp32; \
+	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-winograd-fp32; \
 	done
 
 # Full-frame forced-SIMD A/B in one process: direct 3x3 vs exact Winograd,

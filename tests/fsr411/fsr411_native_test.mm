@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Usage: fsr411_native_test <metallib> <native-dir> [--reference|--specialized|--mpp-fast|--mpp-fallback|--simd|--simd-specialized|--simd-winograd|--simd-compact-ds]
+// Usage: fsr411_native_test <metallib> <native-dir> [--reference|--specialized|--mpp-fast|--mpp-fallback|--simd|--simd-specialized|--simd-winograd|--simd-compact-ds|--simd-fp32|--simd-winograd-fp32]
 // --simd-winograd/--simd-compact-ds need a library that includes tests/fsr411/fsr411_winograd_test.metal.
 // Correctness only: tiny odd-sized inputs, all bytes including padding checked.
 // --simd runs the Apple7+ simdgroup kernels with the half weight copy at index 3.
@@ -181,14 +181,17 @@ static bool check_winograd_raw(id<MTLDevice> device, id<MTLCommandQueue> queue,
 int main(int argc, char **argv) {
     const char *mode = argc == 4 ? argv[3] : "";
     const bool reference = !std::strcmp(mode, "--reference");
-    const bool winograd = !std::strcmp(mode, "--simd-winograd");
+    // --simd-fp32 / --simd-winograd-fp32 enable every proven FP32 epilogue
+    // stage on the SIMD kernels (a superset of the runtime's M1-M4 policy).
+    const bool simdFp32 = !std::strcmp(mode, "--simd-fp32") || !std::strcmp(mode, "--simd-winograd-fp32");
+    const bool winograd = !std::strcmp(mode, "--simd-winograd") || !std::strcmp(mode, "--simd-winograd-fp32");
     // Same oracle for the experimental INT8-staged downsample entries.
     const bool compactDs = !std::strcmp(mode, "--simd-compact-ds");
-    const bool simd = !std::strcmp(mode, "--simd") || !std::strcmp(mode, "--simd-specialized") || winograd || compactDs;
+    const bool simd = !std::strcmp(mode, "--simd") || !std::strcmp(mode, "--simd-specialized") || winograd || compactDs || simdFp32;
     const bool mppFallback = !std::strcmp(mode, "--mpp-fallback");
     const bool mppFast = !std::strcmp(mode, "--mpp-fast") || mppFallback;
-    const bool specialized = !std::strcmp(mode, "--specialized") || !std::strcmp(mode, "--simd-specialized") || winograd || compactDs || mppFast;
-    if (argc != 3 && !reference && !specialized && !simd) { std::fprintf(stderr, "Usage: %s <metallib> <native-dir> [--reference|--specialized|--mpp-fast|--mpp-fallback|--simd|--simd-specialized|--simd-winograd|--simd-compact-ds]\n", argv[0]); return 2; }
+    const bool specialized = !std::strcmp(mode, "--specialized") || !std::strcmp(mode, "--simd-specialized") || winograd || compactDs || simdFp32 || mppFast;
+    if (argc != 3 && !reference && !specialized && !simd) { std::fprintf(stderr, "Usage: %s <metallib> <native-dir> [--reference|--specialized|--mpp-fast|--mpp-fallback|--simd|--simd-specialized|--simd-winograd|--simd-compact-ds|--simd-fp32|--simd-winograd-fp32]\n", argv[0]); return 2; }
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         if (!device || (!reference && !simd && ![device supportsFamily:MTLGPUFamilyApple10])
@@ -264,7 +267,10 @@ int main(int argc, char **argv) {
                 const bool lite = [manifest[@"profile"] isEqual:@"int8-lite"];
                 const uint32_t fp32 = registerOnly && [manifest[@"model"] isEqual:@"normal"] &&
                     (lite || [manifest[@"profile"] isEqual:@"exact"]) && ![entry[@"kind"] isEqual:@"ds"]
+                    ? fsr411::prove_fp32_epilogues(weight_bytes.data(), weight_bytes.size(), original, lite)
+                    : simdFp32 && ![entry[@"kind"] isEqual:@"ds"]
                     ? fsr411::prove_fp32_epilogues(weight_bytes.data(), weight_bytes.size(), original, lite) : 0u;
+                if (simdFp32) std::printf("pass %s fp32 epilogue bits 0x%x\n", pass.UTF8String, fp32);
                 const auto metadata = fsr411::specialize_metadata(original,
                     [entry[@"output_offset_base"] isEqual:@"scratch_append"], fp32);
                 MTLFunctionConstantValues *values = [MTLFunctionConstantValues new];
