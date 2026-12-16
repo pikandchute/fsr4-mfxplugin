@@ -15,7 +15,36 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
         error="Experimental tensor PRE requires Apple GPU family 10 and a PRE kernel";return false;
     }
     NSError *e=nil;
-    auto lib=[device_ newLibraryWithURL:[NSURL fileURLWithPath:ns(dir+"/"+utf8(entry[@"library"]))] error:&e];
+    NSString *file=entry[@"library"];
+    if (![file isKindOfClass:NSString.class] || !file.length) {error="missing shader file: "+stage;return false;}
+    NSString *path=ns(dir+"/"+utf8(file));
+    id<MTLLibrary> lib=nil;
+    if ([file.pathExtension isEqual:@"metal"]) {
+        // The generated MSL has already been translated and reflected at
+        // package time. Preserve the offline compiler's per-stage math policy.
+        MTLCompileOptions *options=[MTLCompileOptions new];
+        options.languageVersion=(stage == "post_mpp" || k.preTensorProjection)
+            ? MTLLanguageVersion4_0 : MTLLanguageVersion2_3;
+        NSString *mode=entry[@"metal_math_mode"] ?: @"default";
+        if ([mode isEqual:@"ordered-no-contract"]) {
+            options.mathMode=MTLMathModeSafe;
+            options.mathFloatingPointFunctions=MTLMathFloatingPointFunctionsPrecise;
+        } else if ([mode isEqual:@"relaxed-fastfn"]) {
+            options.mathMode=MTLMathModeRelaxed;
+            options.mathFloatingPointFunctions=MTLMathFloatingPointFunctionsFast;
+        } else if (![mode isEqual:@"default"]) {
+            error="unsupported runtime math mode: "+stage;return false;
+        }
+        // The scalar HLSL oracle needs offline -O0. Native passes replace it.
+        if ([entry[@"metal_optimization"] isEqual:@"-O0"]) {
+            error="diagnostic kernel requires offline compilation: "+stage;return false;
+        }
+        NSString *source=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&e];
+        if (source) lib=[device_ newLibraryWithSource:source options:options error:&e];
+    } else {
+        lib=[device_ newLibraryWithURL:[NSURL fileURLWithPath:path] error:&e];
+    }
+    if (!lib) {error=std::string(family)+" library "+stage+": "+metal_error(e);return false;}
     auto fn=lib?[lib newFunctionWithName:entry[@"entry"]]:nil;
     NSArray *wg=entry[@"wgsize"];if(wg.count!=3) {error=wgError;return false;}
     k.threads=MTLSizeMake([wg[0] unsignedIntValue],[wg[1] unsignedIntValue],[wg[2] unsignedIntValue]);

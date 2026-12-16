@@ -340,3 +340,7 @@ test-fsr411-chroma:
 	python3 tests/fsr411/runners/run_fsr411_chroma.py
 
 .PHONY: all bench-fsr-m5 bench-fsr-pre-m5 bench-fsr412-modes build-fsr411-tests lite-lossy-weights lossy2-weights test test-fsr-pre-m5 test-fsr411-autoexposure test-fsr411-cache test-fsr411-cache-gpu test-fsr411-cadence test-fsr411-chroma test-fsr411-cli test-fsr411-gpu test-fsr411-layout test-fsr411-live test-fsr411-live-simd test-fsr411-lossy test-fsr411-math test-fsr411-mpp-fast test-fsr411-mpp-policy test-fsr411-native test-fsr411-quantize test-fsr411-reset test-fsr411-runtime test-fsr411-scalar test-fsr411-simd test-fsr411-simd-lossy412 test-fsr411-simd-quantize test-fsr411-simd-winograd test-fsr411-snapshot test-fsr412-lossy test-fsr412-neural-tiles test-fsr412-new-look test-fsr412-optimization test-fsr412-options test-fsr412-simd test-fsr41x-rg test-fsr41x-rg-gpu test-gpu test-input
+
+.PHONY: plugins
+plugins:
+	python3 tools/plugins/build.py

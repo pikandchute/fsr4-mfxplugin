@@ -56,7 +56,11 @@ std::mutex &context_mutex() {
     return value;
 }
 
+#ifdef FSR4_UPSCALER_PLUGIN
+inline const char *env(const char *) { return nullptr; }
+#else
 inline const char *env(const char *key) { const char *value=std::getenv(key); return value&&*value?value:nullptr; }
+#endif
 template<typename Flag>
 inline bool parse_flag(const char *key,Flag &value,std::string &error) {
     if(const char *v=env(key)) {

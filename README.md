@@ -1,6 +1,6 @@
 # FSR 4 for MFXSwitch
 
-Metal upscaling core for FSR 4.1.1 Full and 4.1.2 Lite, including reduced-grid rendering and MPP and SIMD kernels. This repository builds a static library for plugin authors. Plugin packaging and provider integration are separate work.
+Metal upscaling core for FSR 4.1.1 Full and 4.1.2 Lite, including reduced-grid rendering and MPP and SIMD kernels. The macOS plugin targets build Full and Full RG from the same encoder.
 
 ## Build and test
 
@@ -12,6 +12,29 @@ make test
 ```
 
 The default target builds `build/libFSR4.a`. Link it into a plugin with Foundation, Metal and the C++ standard library. The archive contains encoder code only. Model data and compiled shaders are separate resources. Live encoding expects prepared assets by default. The live test targets enable local shader compilation with `FSR4_COMPILE=1`.
+
+## Build the MFXSwitch plugins
+
+Run `make plugins` on macOS 26 with Xcode. The build generates the graphs and packed model data from this checkout, then signs and verifies two universal bundles for arm64 and x86_64.
+
+| Bundle | Model ID |
+| --- | --- |
+| `build/plugins/Full.mfxplugin` | `mfx.amd.fsr.4.1.1` |
+| `build/plugins/FullRG.mfxplugin` | `fsr.4.1.1.rg` |
+
+Install either bundle with a plugin-capable MFXSwitch provider. Both use ad hoc signatures for local testing. The provider supplies the two verified Full initializers listed in each manifest. The bundles include packed network data, shader sources and model notices. No manager checkout or DLL is required to build them.
+
+For provider integration tests, `python3 tools/plugins/build.py --fixture --output build/test-plugins` gives Full a test-only ID. The [plugin ABI headers and weight catalog](third_party/mfxswitch) come from [MFXSwitch b3ed54c](https://github.com/mfxswitch/mfxswitch/tree/b3ed54cf2ee16d6e5c9b38109edf554e23a2519d).
+
+## Import Lite shaders and weights
+
+The Lite renderer and extraction tools remain available for local development. To extract both initializer files and translate the shader streams, supply the supported Vulkan DLL.
+
+```sh
+python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
+```
+
+For initializers alone, omit `--with-shaders`. The importer also accepts the supported `amdxcffx64.dll` for that operation. It verifies the DLL digest, reads the file as data and writes to the ignored `build/fsr412_model/` directory. Neither Full bundle includes these Lite assets.
 
 ## Encode a frame
 

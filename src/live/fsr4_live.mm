@@ -88,12 +88,16 @@ void fsr4_live_get_lossy_grid_beta2(int *fastHistory, int *skipRules) {
 
 void fsr4_invalidate_live_owner(void *device, void *owner) {
     fsr411_invalidate_owner(device, owner);
+#ifndef FSR4_FULL_ONLY
     fsr412_invalidate_owner(device, owner);
+#endif
 }
 
 void fsr4_release_live_owner(void *device, void *owner) {
     fsr411_release_owner(device, owner);
+#ifndef FSR4_FULL_ONLY
     fsr412_release_owner(device, owner);
+#endif
 }
 
 static int fail_reason(const char *reason) {
@@ -124,12 +128,16 @@ int fsr4_encode_live_frame_v2(const Fsr4LiveFrameV2 *v2) {
     if (f->exposure && [(__bridge id<MTLTexture>)f->exposure device] != dev)
         return fail_input_frame(f, "exposure texture belongs to a different device");
 
+#ifndef FSR4_FULL_ONLY
     if (profile >= 5 && profile <= 8) {
         fsr411_invalidate_owner(f->device, f->owner);
         return fsr412_encode_live_frame(v2);
     }
+#endif
     if ((profile >= 0 && profile <= 2) || profile == 4) {
+#ifndef FSR4_FULL_ONLY
         fsr412_invalidate_owner(f->device, f->owner);
+#endif
         return fsr411_encode_live_frame(v2);
     }
     return fail_input_frame(f, "unsupported FSR 4.1 profile");

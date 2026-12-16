@@ -1,0 +1,22 @@
+{
+  "mfx.amd.fsr.4.1.1": {
+    "initializers.bin": {
+      "bytes": 131072,
+      "sha256": "a54e552ff69a3f7199861417f7ae461d1f67f636ab532c6ec9d8ea5d2963735a"
+    },
+    "initializers-ultraperformance.bin": {
+      "bytes": 131072,
+      "sha256": "3c42fc6eabfa9b5b1e489df0e9b2f58e3f9fa22048c584f6839bb27d32a0640e"
+    }
+  },
+  "mfx.amd.fsr.4.1.2": {
+    "initializers-lite.bin": {
+      "bytes": 27392,
+      "sha256": "4b9898da719dc2dca5dc45fd71dec5f80bdb9886a580fe3038af59efe637d55e"
+    },
+    "initializers-lite-ultraperformance.bin": {
+      "bytes": 27392,
+      "sha256": "4c57292d9963e82dec86134060eef0c2b66214cd1a31a9e9bc73739b5fe2d1d7"
+    }
+  }
+}
