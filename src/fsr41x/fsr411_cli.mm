@@ -23,7 +23,6 @@ void usage() {
         "exact-fast keeps Exact's network but uses approximate division and exp/log in PRE/POST.\n"
         "lossy2 has six retrained layers (upstream dll-2026-10-29); it needs the fetched weights.\n"
         "--temporal-quality 0|1|2: off, conservative repairs, or fast Wave32 notes.\n"
-        "Use --fsr-version 4.0.2 to select the legacy model and its FP16 backend.\n"
         "GPU timings cover the full frame command buffer; diagnostic copies are labelled separately.\n");
 }
 

@@ -22,7 +22,7 @@ TOOLS_ROOT = Path(__file__).resolve().parents[1]
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
-from fsr402.compile_variant import build_shadow_tree, parse_signature, patch_spv, wgsize
+from fsr411.shader_build import build_shadow_tree, parse_signature, patch_spv, wgsize
 from fsr411.portability import apply_portability_fixes
 from fsr411.fsr411_msl import buffer_integer_constants
 from fsr411.lossy import apply_hlsl_lossy
@@ -167,7 +167,7 @@ def math_flags(name: str, profile: str, strict: bool = False) -> list[str]:
 
 def input_hash(root: Path, options: dict) -> str:
     digest = hashlib.sha256(json.dumps(options, sort_keys=True).encode())
-    paths = [Path(__file__).resolve(), root / "tools/fsr402/compile_variant.py", root / "tools/fsr411/portability.py", root / "tools/fsr411/fsr411_msl.py",
+    paths = [Path(__file__).resolve(), root / "tools/fsr411/shader_build.py", root / "tools/fsr411/portability.py", root / "tools/fsr411/fsr411_msl.py",
              root / "tools/fsr411/lossy.py", root / "tools/fsr411/lossy2.py", root / "tools/fsr411/lossy_shaders.py",
              root / "tools/fsr411/post_optimization.py", root / "tools/fsr411/autoexposure.py"]
     paths.append(root / "tools/fsr411/scratch_alias.py")

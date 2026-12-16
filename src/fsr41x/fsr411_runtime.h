@@ -67,8 +67,7 @@ inline bool parse_profile(const std::string &name, Profile &p) {
     else return false;
     return true;
 }
-// Live settings encoding (panel.conf, fsr4_live_get_profile): 0/1 keep their
-// original meaning so older settings files still load.
+// Map live Full profiles to their corresponding runtime options.
 inline Profile profile_from_int(int v) { return v==1?Profile::Lossy:v==2?Profile::ExactFast:v==4?Profile::Lossy2:Profile::Exact; }
 // Synchronous, opt-in CLI instrumentation. A profiler may replace the classic
 // compute encoder to attach stage-boundary counters. Ordinary/live encodes do

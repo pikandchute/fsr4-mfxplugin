@@ -28,7 +28,6 @@ void usage() {
         "--neural-tile-size is Lossy-only; 0 disables partial tiles.\n"
         "--new-look: experimental whole-frame Lite Lossy visual rules, linear input up to 4K.\n"
         "Use --fsr-version 4.1.1 for the earlier Exact, Exact Fast, Lite and Lite 2 profiles.\n"
-        "Use --fsr-version 4.0.2 to select the legacy model and its FP16 backend.\n"
         "GPU timings cover the full frame command buffer; diagnostic copies are labelled separately.\n");
 }
 

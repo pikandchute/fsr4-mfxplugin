@@ -117,6 +117,7 @@ class ReducedGridHeads(unittest.TestCase):
                         floating = f32(floating + f32(sum(a * b for a, b in zip(value, widened))))
                     self.assertEqual(floating, integer, (pk, ch, packed))
 
+    @unittest.skipUnless((MODEL / "lite-shaders").is_dir(), "requires imported Lite shaders")
     def test_lite_post_variants(self):
         catalog = json.loads((ROOT / "tools/fsr412/shader_catalog.json").read_text())["shaders"]
         presets = set()
@@ -142,11 +143,15 @@ class ReducedGridHeads(unittest.TestCase):
     def test_write_tables(self):
         with tempfile.TemporaryDirectory() as tmp:
             outputs = set()
-            for model in ("lite", "full"):
+            # Full ships in the source tree. Check both Lite presets if either was imported.
+            models = ["full"]
+            if any(MODEL.glob("initializers-lite*.bin")):
+                models.append("lite")
+            for model in models:
                 for preset in ("normal", "ultraperformance"):
                     path = write_heads_table(model, preset, Path(tmp) / model / preset)
                     outputs.add(path.read_bytes())
-            self.assertEqual(len(outputs), 4)
+            self.assertEqual(len(outputs), 2 * len(models))
             self.assertTrue(all(len(blob) == 2192 for blob in outputs))
         with self.assertRaises(ValueError):
             pack_lite_heads(b"")

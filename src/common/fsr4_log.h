@@ -19,10 +19,4 @@ static inline void fsr4_logf(const char *format, ...) {
              (long long)timestamp.tv_sec, (int)(timestamp.tv_usec / 1000),
              (int)getpid(), message);
     fputs(line, stderr);
-    const char *path = getenv("FSR4_HOOK_LOG");
-    if (!path || !path[0]) return;
-    FILE *file = fopen(path, "a");
-    if (!file) return;
-    fputs(line, file);
-    fclose(file);
 }

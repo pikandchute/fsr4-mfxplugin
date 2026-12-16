@@ -1,3 +1,5 @@
+> This fork retains the shared GPU headers and RCAS shader. The notes below describe the original upstream snapshot.
+
 # AMD FSR 4 — source notes
 
 ## Provenance

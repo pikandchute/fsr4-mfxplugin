@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// The hook receives MetalFX inputs AFTER D3DMetal translated DLSS/NGX.
 // All coordinate/unit conversion is centralized in fsr4_input.h.
 #include "fsr412_runtime.h"
 #include "fsr4_live_common.h"
@@ -8,11 +7,9 @@ namespace {
 using namespace fsr4_live_bridge;
 
 bool options_for(const Fsr4LiveFrameV2 &f,fsr412::Frame &frame,fsr412::Options &o,std::string &error) {
-    // The public router selected AMD's new INT8 Lite architecture. Legacy
-    // panel profile numbers never select old weights within this runtime.
-    int panelProfile=5;fsr4_live_get_profile(&panelProfile);
-    o.profile=fsr412::profile_from_int(panelProfile);
-    o.neuralTileSize=panelProfile==8?512u:0u;
+    int profile=5;fsr4_live_get_profile(&profile);
+    o.profile=fsr412::profile_from_int(profile);
+    o.neuralTileSize=profile==8?512u:0u;
     if(auto tile=env("FSR4_NEURAL_TILE_SIZE")) {
         if(o.profile!=fsr412::Profile::Int8LiteLossy) {
             error="FSR4_NEURAL_TILE_SIZE is supported only by FSR 4.1.2 Lite Lossy";return false;
@@ -22,16 +19,16 @@ bool options_for(const Fsr4LiveFrameV2 &f,fsr412::Frame &frame,fsr412::Options &
         }
     }
     float strength=fsr412::kPixelFixStrength;
-    if (panelProfile==6) fsr4_live_get_pixelization_strength(&strength);
-    fsr412::apply_pixel_fix(o,panelProfile==6,strength);
+    if (profile==6) fsr4_live_get_pixelization_strength(&strength);
+    fsr412::apply_pixel_fix(o,profile==6,strength);
     if(!env_options(f,frame,o,"FSR 4.1.2",error))return false;
     // new-look is a preference for supported live frames. A tiled, nonlinear
     // or >4K input must still run its ordinary Lite Lossy path by default.
     int newLook = 0;
-    if (panelProfile == 7 && !o.neuralTileSize && o.colorspace == 0 && f.frame.uw <= 3840 && f.frame.uh <= 2160)
+    if (profile == 7 && !o.neuralTileSize && o.colorspace == 0 && f.frame.uw <= 3840 && f.frame.uh <= 2160)
         fsr4_live_get_new_look(&newLook);
     o.newLook = newLook != 0;
-    if (!apply_live_lossy_grid(o, panelProfile == 7, error)) return false;
+    if (!apply_live_lossy_grid(o, profile == 7, error)) return false;
     {
         std::string optionError;
         if(!fsr412::validate_options(o,optionError)) {error=optionError;return false;}

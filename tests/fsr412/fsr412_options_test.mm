@@ -11,6 +11,80 @@ static id<MTLDevice> fsr412_cpu_only_device() { ++deviceQueries; return nil; }
 #include "../../src/fsr41x/fsr412_cli.mm"
 #undef MTLCreateSystemDefaultDevice
 
+namespace fsr4_settings {
+inline int environment_flag(const char *name) {
+    const char *value = std::getenv(name);
+    if (value && !strcmp(value, "0")) return 0;
+    if (value && !strcmp(value, "1")) return 1;
+    return -1;
+}
+
+struct LossyGrid {
+    bool enabled = false;
+    float gridDiv = 0;
+    float filterWidth = 0;
+    int frameSkip = 0;
+    bool fastHistory = true;
+    int skipRules = 0; // 0 = auto, 1 = full, 2 = light
+
+    static float in_range_or_auto(float value, float minimum, float maximum) {
+        return value >= minimum && value <= maximum ? value : 0.f;
+    }
+
+    static float read_float(const char *text, float minimum, float maximum) {
+        char *end = nullptr;
+        const float value = std::strtof(text, &end);
+        if (end == text || end[strspn(end, " \t\r\n")] != '\0') return 0.f;
+        return in_range_or_auto(value, minimum, maximum);
+    }
+
+    static int read_digit(const char *text, const char *allowed, int fallback = 0) {
+        char digit, trailing;
+        if (std::sscanf(text, " %c %c", &digit, &trailing) == 1 && strchr(allowed, digit))
+            return digit - '0';
+        return fallback;
+    }
+
+    static int read_skip_rules(const char *text, int fallback = 0) {
+        if (!text) return fallback;
+        char token[16], trailing;
+        if (std::sscanf(text, " %15s %c", token, &trailing) != 1) return fallback;
+        if (!strcmp(token, "0") || !strcmp(token, "auto")) return 0;
+        if (!strcmp(token, "1") || !strcmp(token, "full")) return 1;
+        if (!strcmp(token, "2") || !strcmp(token, "light")) return 2;
+        return fallback;
+    }
+
+    void read(const char *key, const char *value) {
+        if (!value) return;
+        if (!strcmp(key, "lossy_grid")) enabled = read_digit(value, "01", 0) == 1;
+        else if (!strcmp(key, "lossy_grid_div")) gridDiv = read_float(value, 2.25f, 5.0f);
+        else if (!strcmp(key, "lossy_filter_width")) filterWidth = read_float(value, 1.f, 1.6f);
+        else if (!strcmp(key, "lossy_frame_skip")) frameSkip = read_digit(value, "0234", 0);
+        else if (!strcmp(key, "lossy_fast_history")) fastHistory = read_digit(value, "01", 1) == 1;
+        else if (!strcmp(key, "lossy_skip_rules")) skipRules = read_skip_rules(value, 0);
+    }
+
+    static LossyGrid parameters_from_environment() {
+        LossyGrid settings;
+        settings.read("lossy_grid_div", std::getenv("FSR4_LOSSY_GRID_DIV"));
+        settings.read("lossy_filter_width", std::getenv("FSR4_LOSSY_FILTER_WIDTH"));
+        settings.read("lossy_frame_skip", std::getenv("FSR4_LOSSY_FRAME_SKIP"));
+        settings.read("lossy_fast_history", std::getenv("FSR4_LOSSY_FAST_HISTORY"));
+        settings.read("lossy_skip_rules", std::getenv("FSR4_LOSSY_SKIP_RULES"));
+        return settings;
+    }
+
+    static LossyGrid from_environment() {
+        LossyGrid settings = parameters_from_environment();
+        settings.enabled = environment_flag("FSR4_LOSSY_GRID") == 1;
+        return settings;
+    }
+};
+}
+
+extern "C" const char *fsr4_live_resource_root() { return nullptr; }
+extern "C" const char *fsr4_live_build_dir() { return nullptr; }
 static int selectedProfile = 5;
 static int selectedNewLook = 1;
 extern "C" void fsr4_live_get_new_look(int *enabled) { if (enabled) *enabled = selectedNewLook; }
@@ -232,7 +306,7 @@ int main() { @autoreleasepool { try {
     require(!options_for(input, frame, live, error) && error.find("reference") != std::string::npos, "live Lossy reference accepted");
     clear_settings_env();
     fsr412::Options liveValidation;
-    // FSR4_TEMPORAL_QUALITY belongs to the 4.1.1 hook; the 4.1.2 bridge never
+    // FSR4_TEMPORAL_QUALITY belongs to the 4.1.1 encoder; the 4.1.2 bridge never
     // turns it into a Lite option, so a stray value cannot change the graph.
     setenv("FSR4_OPTIMIZE", "1", 1); setenv("FSR4_TEMPORAL_QUALITY", "1", 1);
     require(options_for(input, frame, liveValidation, error) && liveValidation.temporalQuality == 0,

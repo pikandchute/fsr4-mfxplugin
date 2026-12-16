@@ -1,7 +1,7 @@
 // The MetalFX -> FSR input contract. This header is deliberately usable from
 // Objective-C, C and C++ without Metal; GPU resources stay with the caller.
 //
-// The hook observes MetalFX AFTER D3DMetal has translated NGX/DLSS parameters.
+// MetalFX inputs already include any NGX/DLSS translation by D3DMetal.
 // Do not apply another DLSS sign change here. MTLFXTemporalScaler.h documents
 // raw MV * motionVectorScale as previous-position minus current-position in
 // pixels (an object moving down/right by 10 has MV (-10,-10)). Jitter is the

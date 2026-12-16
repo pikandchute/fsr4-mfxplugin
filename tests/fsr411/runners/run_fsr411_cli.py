@@ -42,8 +42,7 @@ def main():
     info = json.loads(cli("--backend-info").stdout)
     assert info["fsr_version"] == "4.1.1" and info["profile"] == "lossy"
     assert info["selection_only"] is True
-    legacy = json.loads(cli("--fsr-version", "4.0.2", "--backend-info").stdout)
-    assert legacy["backend"] in ("f16", "i8mpp")
+    cli("--fsr-version", "4.0.2", "--backend-info", success=False)
     # --fp16 now selects the Apple7+ simdgroup backend of the same INT8 model.
     simd = json.loads(cli("--backend-info", "fp16").stdout)
     assert simd["backend"] == "int8-simd", simd
@@ -138,7 +137,7 @@ def main():
                 assert frame["stage_profile"]["sampled_span_ms"] <= frame["gpu_ms"] + max(.1, frame["gpu_ms"] * .1)
                 assert frame["stage_profile"]["nonoverlapping_stage_ms"] <= frame["stage_profile"]["sampled_span_ms"] + 1e-9
             print("FSR 4.1.1 stage profiling: sampled timings, unchanged pixels and Lossy stage accounting passed")
-    print("FSR 4.1.1 CLI: default Lossy, legacy selection, finite outputs, skipped snapshots and warmup accounting passed")
+    print("FSR 4.1.1 CLI: default Lossy, legacy rejection, finite outputs, skipped snapshots and warmup accounting passed")
 
 
 if __name__ == "__main__":

@@ -155,13 +155,10 @@ int main(int argc,char **argv) {
     if(argc<2 || argc>5 || (argc==5 && !switchProfiles && !rcasHistory && !fast)) {
         std::fprintf(stderr,"usage: fsr411_live_regions_test <repo-root> [reference|scalar|i8mpp] [classic|mtl4] [switch|fast|rcas-history]\n"); return 2;
     }
-    setenv("FSR4_ROOT",argv[1],1);
-    unsetenv("FSR4_VERSION"); // Exercise the default 4.1.1 live router.
-    setenv("FSR4_PROFILE",(fast || rcasHistory)?"exact-fast":"exact",1);
+    fsr4_live_set_resources(argv[1], nullptr);
     if (fast || rcasHistory) setenv("FSR4_OPTIMIZE","1",1);
-    if (rcasHistory) setenv("FSR4_RCAS","1",1);
     setenv("FSR4_MODEL",argc>2?argv[2]:"reference",1);
-    setenv("FSR4_SHARPNESS",rcasHistory?"0.5":"0",1); setenv("FSR4_SETTINGS","none",1);
+    fsr4_live_set_sharpness(rcasHistory ? 0.5f : 0, rcasHistory);
     const bool metal4=argc>3 && !std::strcmp(argv[3],"mtl4");
     const unsigned frameCount=switchProfiles?10:6;
     @autoreleasepool {try {

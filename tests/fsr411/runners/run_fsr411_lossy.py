@@ -17,7 +17,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 from fsr411.compile_fsr411 import run
-from fsr402.compile_variant import parse_signature
+from fsr411.shader_build import parse_signature
 from fsr411 import lossy_shaders as module
 
 
