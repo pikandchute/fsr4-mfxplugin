@@ -26,6 +26,36 @@ The model's internal output, dispatch sizes, `width`, `height`, `scale` and
 normalization still uses the logical output extent. The public output texture
 and its copied content region retain the requested logical dimensions.
 
+## Invalid colour and motion values
+
+Input colour is sanitized where each stage loads it. No pass, texture or
+read is added.
+
+| Stage | Guarded load |
+| --- | --- |
+| PRE | `LoadInputColor` |
+| POST and its derived variants | `ApplyMuLaw411` |
+| Auto exposure | `SpdLoadSourceImage` |
+| Reduced grid | `sanitizeColor` in `fsr41x_reduced_grid.metal` |
+
+Per channel, values in `[0, 65000]` pass bit for bit, finite values above
+65000 clamp to 65000, and negative, NaN and infinite values become 0.
+Metal's `max` and `clamp` are undefined for NaN and fast math may remove
+`isnan`, so the test is an unsigned compare of the IEEE bit pattern:
+`[+0, 65000]` is exactly `[0, 0x477DE800]`.
+
+POST also replaces NaN and infinite channels with 0 when it stores history.
+Every finite value is stored unchanged. The reduced-grid resolve has no such
+store guard.
+
+Motion was already guarded: PRE zeroes a non-finite velocity or one above
+1e6 and treats the pixel as disoccluded, and the reduced-grid reprojection
+does the same with a bit-level test. Exposure textures are not sanitized
+beyond the zero-means-one convention.
+
+`tools/fsr411/input_sanitize.py` applies the HLSL guards to the generated
+include tree and fails the build on an unguarded `r_input_color` read.
+
 ## Content regions and temporal history
 
 The V1 `Fsr4LiveFrame` layout is preserved. V2 adds an explicit version and
