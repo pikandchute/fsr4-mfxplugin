@@ -9,7 +9,7 @@
 // 4.1.1 entries); otherwise the plain function-based pipeline is created.
 bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::string &stage,
                        const char *family,const std::string &wgError,Kernel &k,std::string &error,
-                       bool descriptorPso=true) {
+                       bool descriptorPso=true, [[maybe_unused]] bool ultra=false) {
     k.preTensorProjection=[entry[@"experimental_pre_tensor_projection"] boolValue];
     if (k.preTensorProjection && (!supportsApple10_ || (stage!="pre" && stage!="pre_tile" && stage!="pre_tile_inline" && stage!="pre_rg"))) {
         error="Experimental tensor PRE requires Apple GPU family 10 and a PRE kernel";return false;
@@ -56,12 +56,24 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
         k.pso=fn?[device_ newComputePipelineStateWithDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:&e]:nil;
     } else if(fn) k.pso=[device_ newComputePipelineStateWithFunction:fn error:&e];
     if(!k.pso) {error=std::string(family)+" pipeline "+stage+": "+metal_error(e);return false;}
+#ifdef FSR4_UPSCALER_PLUGIN
+    if ([entry[@"runtime_post"] boolValue]) {
+        const auto &model = fsr4_plugin::model(ultra);
+        const auto &table = stage == "post_mpp" ? model.postMpp : model.post;
+        if (![entry[@"literal_tables_sha256"] isEqual:ns(sha256_bytes(table.data(),table.size()))]) {
+            error="runtime POST table mismatch";return false;
+        }
+        k.literalTables=[device_ newBufferWithBytes:table.data() length:table.size() options:MTLResourceStorageModeShared];
+        if(!k.literalTables) {error="cannot allocate runtime POST table";return false;}
+    }
+#else
     if(NSString *tables=entry[@"literal_tables"]) {
         NSData *bytes=[NSData dataWithContentsOfFile:ns(dir+"/"+utf8(tables))];
         if(!bytes.length) {error=std::string("missing ")+family+" shader table";return false;}
         k.literalTables=[device_ newBufferWithBytes:bytes.bytes length:bytes.length options:MTLResourceStorageModeShared];
         if(!k.literalTables) {error=std::string("cannot allocate ")+family+" shader table";return false;}
     }
+#endif
     for(NSArray *a in entry[@"buffers"]) {
         KernelBuffer binding;
         binding.index=[a[0] unsignedIntegerValue];
@@ -199,9 +211,14 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
     // so its beginning can hold the compact, borderless CNB result.
     s->scratchLayout={expected,uint64_t(w+2u)*(h+2u)*16u,0,uint64_t(w)*h*16u,expected,w,h,w*16u};
     s->postCnbAlias=portable;
+#ifdef FSR4_UPSCALER_PLUGIN
+    extern NSData *pluginInitializer(const char *);
+    NSData *init=pluginInitializer(o.ultraPerformance ? MFXSwitchFSR412.ultraPerformance : MFXSwitchFSR412.common);
+#else
     NSString *initializer=manifest[@"initializer"];
     if(![initializer isKindOfClass:NSString.class] || !initializer.isAbsolutePath) {error="missing FSR 4.1.2 initializer provenance";return nullptr;}
     NSData *init=[NSData dataWithContentsOfFile:initializer];
+#endif
     if(init.length!=27392) {error="FSR 4.1.2 Lite initializer must be 27392 bytes";return nullptr;}
     const std::string initializerHash=sha256_bytes(init.bytes,init.length);
     NSString *expectedHash=ns(o.ultraPerformance?"4c57292d9963e82dec86134060eef0c2b66214cd1a31a9e9bc73739b5fe2d1d7"

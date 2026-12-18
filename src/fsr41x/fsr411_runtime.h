@@ -25,6 +25,9 @@
 #include "fsr411_scratch_layout.h"
 #include "fsr412_neural_tile.h"
 #include "fsr41x_reduced_grid.h"
+#ifdef FSR4_UPSCALER_PLUGIN
+#include "../plugins/FSR4Packing.h"
+#endif
 
 namespace fsr411 {
 
@@ -194,6 +197,9 @@ inline bool shader_bundle_files_ready(const std::string &directory) {
     for(NSString *name in entries) {
         if ([name isEqualToString:@"post_mpp"] || [name isEqualToString:@"post_wide"]) continue;
         NSDictionary *entry=entries[name];
+#ifdef FSR4_UPSCALER_PLUGIN
+        if ([name hasPrefix:@"pass"] && [entry[@"native"] boolValue]) continue;
+#endif
         if(![entry isKindOfClass:[NSDictionary class]] || !readyFile(entry[@"library"]) ||
            ![entry[@"entry"] isKindOfClass:[NSString class]] || ![entry[@"entry"] length]) return false;
         NSArray *wg=entry[@"wgsize"];
@@ -210,6 +216,9 @@ inline bool shader_bundle_files_ready(const std::string &directory) {
                 needsTables |= [kind isEqual:@"buffers"] && [binding[1] isEqual:@"Fsr411Tables"];
             }
         }
+#ifdef FSR4_UPSCALER_PLUGIN
+        if ([name hasPrefix:@"post"] && [entry[@"runtime_post"] boolValue]) continue;
+#endif
         if((needsTables || entry[@"literal_tables"]) && !readyFile(entry[@"literal_tables"])) return false;
     }
     return true;
@@ -1478,6 +1487,11 @@ private:
     id<MTLBuffer> ensure_rg_heads_table(bool modelLite, bool ultraPerformance, bool allowCompile, std::string &error) {
         auto &table = rgHeadsTables_[(modelLite ? 2u : 0u) | (ultraPerformance ? 1u : 0u)];
         if (table) return table;
+#ifdef FSR4_UPSCALER_PLUGIN
+        const auto &heads = fsr4_plugin::model(ultraPerformance).heads;
+        table = [device_ newBufferWithBytes:&heads length:sizeof(heads) options:MTLResourceStorageModeShared];
+        if (!table) error = "cannot allocate reduced-grid heads table";
+#else
         const std::string model = modelLite ? "lite" : "full";
         const std::string preset = ultraPerformance ? "ultraperformance" : "normal";
         NSString *path = ns(modelDirectory() + "/rg_heads_" + model + "_" + preset + ".bin");
@@ -1492,6 +1506,7 @@ private:
         }
         table = [device_ newBufferWithBytes:bytes.bytes length:bytes.length options:MTLResourceStorageModeShared];
         if (!table) error = "cannot allocate reduced-grid heads table: " + utf8(path);
+#endif
         return table;
     }
     bool run(NSArray<NSString *> *args, std::string &error) {
@@ -1584,8 +1599,20 @@ private:
            ![manifest[@"initializer_sha256"] isEqual:ns(sha256_bytes(s.initializer.contents,s.initializer.length))])) {
             error="Lite native initializer/profile cache mismatch; rebuild this profile";return false;
         }
+#ifdef FSR4_UPSCALER_PLUGIN
+        const auto &packed = fsr4_plugin::model(s.ultraPerformance).native;
+        NSData *weights = [NSData dataWithBytesNoCopy:const_cast<uint8_t *>(packed.data())
+                                             length:packed.size() freeWhenDone:NO];
+        NSData *params = fsr4_plugin::parameters(manifest);
+        if (!params || ![manifest[@"weights_sha256"] isEqual:ns(sha256_bytes(weights.bytes,weights.length))] ||
+            ![manifest[@"params_sha256"] isEqual:ns(sha256_bytes(params.bytes,params.length))]) {
+            error = "runtime packed model does not match dispatch manifest";
+            return false;
+        }
+#else
         NSData *weights=[NSData dataWithContentsOfFile:ns(dir+"/fsr411_native_weights.bin")];
         NSData *params=[NSData dataWithContentsOfFile:ns(dir+"/fsr411_native_params.bin")];
+#endif
         if (!weights.length || !params.length) { error="missing native 4.1.1 weights/parameters"; return false; }
         if(weights.length != [manifest[@"weights_bytes"] unsignedLongLongValue]) {
             error="native 4.1.1 weight cache is incomplete; regenerate this model";return false;
@@ -1847,7 +1874,7 @@ private:
                 std::string detail;
                 if ([entry isKindOfClass:[NSDictionary class]] &&
                     load_kernel_entry(buildDir_+"/"+key,entry,stage,"FSR 4.1.1",
-                                      "missing MPP POST threadgroup size",k,detail,true) &&
+                                      "missing MPP POST threadgroup size",k,detail,true,o.ultraPerformance) &&
                     k.threads.width==256 && k.threads.height==1 && k.threads.depth==1 &&
                     k.pso.threadExecutionWidth==32 && k.pso.maxTotalThreadsPerThreadgroup>=256 &&
                     k.literalTables.length==640) {
@@ -1862,7 +1889,7 @@ private:
             if(portable && logical && s->native.count(logical)) {s->kernels.emplace(stage,Kernel{});continue;}
             Kernel k;
             if(!load_kernel_entry(buildDir_+"/"+key,entry,stage,"FSR 4.1.1",
-                                 "missing FSR 4.1.1 threadgroup size",k,error,descriptorPso)) return nullptr;
+                                 "missing FSR 4.1.1 threadgroup size",k,error,descriptorPso,o.ultraPerformance)) return nullptr;
             s->kernels.emplace(stage,std::move(k));
         }
         for (const auto &name:s->order) if(!s->kernels.count(name)) { error="incomplete 4.1.1 graph: "+name; return nullptr; }

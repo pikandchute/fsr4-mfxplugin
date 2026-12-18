@@ -344,3 +344,36 @@ test-fsr411-chroma:
 .PHONY: plugins
 plugins:
 	python3 tools/plugins/build.py
+
+build/tests/plugin_smoke: tests/plugins/smoke.mm src/plugins/FSR4Packing.h src/fsr41x/fsr41x_reduced_grid.h tools/bench/bench_gpu.h $(wildcard third_party/mfxswitch/src/runtime/*.h) src/fsr41x/fsr411_model.h Makefile
+	mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fobjc-arc -Ithird_party/mfxswitch/src/runtime -Itools/bench $< $(FRAMEWORKS) -framework MetalFX -o $@
+
+.PHONY: test-plugins test-plugins-gpu
+test-plugins: plugins build/tests/plugin_smoke
+	build/tests/plugin_smoke
+
+test-plugins-gpu: plugins build/tests/plugin_smoke
+	build/tests/plugin_smoke --gpu
+
+.PHONY: plugins-lite plugins-all test-plugins-lite test-plugins-lite-gpu
+plugins-lite:
+	python3 tools/plugins/build.py --lite
+
+plugins-all: plugins plugins-lite
+
+test-plugins-lite: plugins-lite build/tests/plugin_smoke
+	build/tests/plugin_smoke --lite
+
+test-plugins-lite-gpu: plugins-lite build/tests/plugin_smoke
+	build/tests/plugin_smoke --lite --gpu
+
+# Run the memory-intensive 8K checks separately from the 1080p smoke tests.
+.PHONY: test-plugins-8k test-plugins-lite-8k
+test-plugins-8k: plugins build/tests/plugin_smoke
+	build/tests/plugin_smoke --gpu --8k
+	build/tests/plugin_smoke --gpu --8k --ultra
+
+test-plugins-lite-8k: plugins-lite build/tests/plugin_smoke
+	build/tests/plugin_smoke --lite --gpu --8k
+	build/tests/plugin_smoke --lite --gpu --8k --ultra

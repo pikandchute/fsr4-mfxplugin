@@ -1,6 +1,6 @@
-# FSR 4 for MFXSwitch
+# fsr4-mfxplugin
 
-Metal upscaling core for FSR 4.1.1 Full and 4.1.2 Lite, including reduced-grid rendering and MPP and SIMD kernels. The macOS plugin targets build Full and Full RG from the same encoder.
+Metal upscaling core for FSR 4.1.1 Full and 4.1.2 Lite, including reduced-grid rendering and MPP and SIMD kernels. Each model has a standard and a reduced-grid (RG) MFXSwitch plugin.
 
 ## Build and test
 
@@ -15,20 +15,38 @@ The default target builds `build/libFSR4.a`. Link it into a plugin with Foundati
 
 ## Build the MFXSwitch plugins
 
-Run `make plugins` on macOS 26 with Xcode. The build generates the graphs and packed model data from this checkout, then signs and verifies two universal bundles for arm64 and x86_64.
+Run `make plugins` for Full and Full RG on macOS 26 with Xcode and NumPy. After [importing Lite](#import-lite-shaders-and-weights), run `make plugins-lite` for Lite and Lite RG or `make plugins-all` for all four. The build generates shader graphs and dispatch manifests, then signs and verifies universal bundles for arm64 and x86_64.
+
+Bundle IDs use the prefix `io.github.pikandchute.fsr4-mfxplugin.` followed by `full`, `fullrg`, `lite` or `literg`. The plugin API and Info.plist use the same ID.
 
 | Bundle | Model ID |
 | --- | --- |
 | `build/plugins/Full.mfxplugin` | `mfx.amd.fsr.4.1.1` |
 | `build/plugins/FullRG.mfxplugin` | `fsr.4.1.1.rg` |
+| `build/plugins/Lite.mfxplugin` | `mfx.amd.fsr.4.1.2` |
+| `build/plugins/LiteRG.mfxplugin` | `fsr.4.1.2.rg` |
 
-Install either bundle with a plugin-capable MFXSwitch provider. Both use ad hoc signatures for local testing. The provider supplies the two verified Full initializers listed in each manifest. The bundles include packed network data, shader sources and model notices. No manager checkout or DLL is required to build them.
+Install the desired bundles with a plugin-capable MFXSwitch provider. They use ad hoc signatures for local testing.
+
+Standard Full and Lite support outputs up to **7680×4320**. The runtime selects the 4320 tier when the output exceeds 3840 pixels wide or 2160 pixels high, including 5120×1440 and 5120×2880. The tier reuses the existing normal and Ultra Performance weights. RG bundles keep their smaller network tiers and their existing output limits.
+
+### Runtime weights
+
+The provider supplies the normal and Ultra Performance initializers from the [MFXSwitch weight catalog](third_party/mfxswitch/docs/mfxswitch_weights.json). Standard and RG use the same two files for each family. Each plugin verifies both sizes and SHA-256 digests before accepting the provider. Missing or corrupt weights prevent loading and can be retried after the store is repaired.
+
+On first successful load, each plugin packs both presets in memory, including SIMD Winograd coefficients and reduced-grid heads. Full also reconstructs its POST shader tables. Scalers share those immutable results within the plugin. Session setup builds the tier-specific parameters and verifies the packed data against the dispatch manifest. No Python, disk cache or weight-store writes are needed in the game.
+
+The build still runs the offline reference generators to derive dispatch layouts and expected hashes. The plugin bundles contain shader sources, metadata and notices. Initializers, packed coefficient files, scalar neural shaders and binary tables stay outside the bundles.
 
 For provider integration tests, `python3 tools/plugins/build.py --fixture --output build/test-plugins` gives Full a test-only ID. The [plugin ABI headers and weight catalog](third_party/mfxswitch) come from [MFXSwitch b3ed54c](https://github.com/mfxswitch/mfxswitch/tree/b3ed54cf2ee16d6e5c9b38109edf554e23a2519d).
 
+Run `make test-plugins` (Full) or `make test-plugins-lite` (Lite) to build and load each pair together, compare runtime packing against the reference digests for both presets at every packaged tier, and check handling of missing or corrupt weights and incomplete frames. Use `make test-plugins-gpu` or `make test-plugins-lite-gpu` on a Metal-capable Mac to also render 720p input at 1080p and verify temporal history and reset for each model. The tests read Full initializers from `third_party/fsr411` and Lite initializers from `build/fsr412_model`. They leave the provider's plugin store untouched.
+
+Run `make test-plugins-8k` or `make test-plugins-lite-8k` to check standard 7680×4320 output with 3840×2160 input (normal weights) and 2560×1440 input (Ultra Performance). These GPU tests read back full frames and require several gigabytes of available memory.
+
 ## Import Lite shaders and weights
 
-The Lite renderer and extraction tools remain available for local development. To extract both initializer files and translate the shader streams, supply the supported Vulkan DLL.
+A fresh Lite build needs both initializer files and the translated shader streams. Import them from the supported Vulkan DLL once per checkout.
 
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders

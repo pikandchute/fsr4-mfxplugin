@@ -87,14 +87,18 @@ void fsr4_live_get_lossy_grid_beta2(int *fastHistory, int *skipRules) {
 }
 
 void fsr4_invalidate_live_owner(void *device, void *owner) {
+#ifndef FSR4_LITE_ONLY
     fsr411_invalidate_owner(device, owner);
+#endif
 #ifndef FSR4_FULL_ONLY
     fsr412_invalidate_owner(device, owner);
 #endif
 }
 
 void fsr4_release_live_owner(void *device, void *owner) {
+#ifndef FSR4_LITE_ONLY
     fsr411_release_owner(device, owner);
+#endif
 #ifndef FSR4_FULL_ONLY
     fsr412_release_owner(device, owner);
 #endif
@@ -130,15 +134,19 @@ int fsr4_encode_live_frame_v2(const Fsr4LiveFrameV2 *v2) {
 
 #ifndef FSR4_FULL_ONLY
     if (profile >= 5 && profile <= 8) {
+#ifndef FSR4_LITE_ONLY
         fsr411_invalidate_owner(f->device, f->owner);
+#endif
         return fsr412_encode_live_frame(v2);
     }
 #endif
+#ifndef FSR4_LITE_ONLY
     if ((profile >= 0 && profile <= 2) || profile == 4) {
 #ifndef FSR4_FULL_ONLY
         fsr412_invalidate_owner(f->device, f->owner);
 #endif
         return fsr411_encode_live_frame(v2);
     }
+#endif
     return fail_input_frame(f, "unsupported FSR 4.1 profile");
 }
