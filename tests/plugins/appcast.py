@@ -26,7 +26,8 @@ guard key.isValidSignature(signature, for: archive) else { exit(1) }
 
 def check(directory, name, tmp, verify):
     ns = {"s": SPARKLE}
-    feed = directory / f"{name}.xml"
+    feed = directory / f"{name}.mfxplugin.xml"
+    assert not (directory / f"{name}.xml").exists()
     root = ET.parse(feed).getroot()
     assert root.tag == "rss" and root.get("version") == "2.0"
     item, = root.findall("channel/item")

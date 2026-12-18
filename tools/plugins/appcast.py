@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUILD = "3"
+BUILD = "4"
 ACCOUNT = "io.github.pikandchute.fsr4-mfxplugin"
 PUBLIC_KEY = "sge5SE8Li89M234M0m0fx3gFY4X1JAoTuvWXjTPk1uE="
 RELEASES = "https://github.com/pikandchute/fsr4-mfxplugin/releases"
@@ -28,7 +28,7 @@ def settings(name):
         raise ValueError("Invalid Sparkle identity")
     if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9}){0,2}", BUILD):
         raise ValueError("Invalid MFXSwitch build number")
-    return dict(SUFeedURL=f"{RELEASES}/latest/download/{name}.xml",
+    return dict(SUFeedURL=f"{RELEASES}/latest/download/{name}.mfxplugin.xml",
                 SUPublicEDKey=PUBLIC_KEY, SUVerifyUpdateBeforeExtraction=True,
                 SUAllowsKeyRotationBeforeExtraction=False, SUAllowsPackageUpdates=False)
 
@@ -111,7 +111,7 @@ def package(tools):
             archive = stage / f"{name}-{BUILD}.zip"
             archive_bundle(bundle, archive)
             signature, length = sign(archive, tools)
-            (stage / f"{name}.xml").write_bytes(feed(info, archive.name, signature, length))
+            (stage / f"{name}.mfxplugin.xml").write_bytes(feed(info, archive.name, signature, length))
         stage.rename(dest)
     print(dest)
 
