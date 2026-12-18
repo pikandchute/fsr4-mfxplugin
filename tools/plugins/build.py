@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
+from appcast import ACCOUNT, BUILD, settings
 from resources import add_tiers, prepare
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +21,7 @@ def build(assets, directory, *, lite, reduced, fixture=False):
     output = directory / (binary_name + ".mfxplugin")
     version = "4.1.2" if lite else "4.1.1"
     profile = (7 if reduced else 5) if lite else (4 if reduced else 2)
-    plugin_id = "io.github.pikandchute.fsr4-mfxplugin." + binary_name.lower()
+    plugin_id = ACCOUNT + "." + binary_name.lower()
     model = f"mfx.amd.fsr.{version}"
     model_id = f"fsr.{version}.rg" if reduced else model
     if fixture:
@@ -38,7 +39,7 @@ def build(assets, directory, *, lite, reduced, fixture=False):
         contents = plugin / "Contents"
         resources = contents / "Resources"
         shutil.copytree(assets, resources)
-        catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
+        catalog = json.loads((ROOT / "src/fsr41x/fsr4_weights.json").read_text())
         weights = []
         for resource in catalog[model].values():
             weights.append(dict(modelID=model, **resource))
@@ -48,9 +49,10 @@ def build(assets, directory, *, lite, reduced, fixture=False):
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         (contents / "Info.plist").write_bytes(plistlib.dumps(dict(
             CFBundleIdentifier=plugin_id, CFBundlePackageType="BNDL",
-            CFBundleExecutable=binary_name, CFBundleVersion="2",
+            CFBundleExecutable=binary_name, CFBundleVersion=BUILD,
             CFBundleName=descriptor["name"], CFBundleShortVersionString=version,
-            LSMinimumSystemVersion=manifest["minimumOSVersion"])))
+            LSMinimumSystemVersion=manifest["minimumOSVersion"],
+            **({} if fixture else settings(binary_name)))))
         binary = contents / "MacOS" / binary_name
         binary.parent.mkdir()
         subprocess.run([

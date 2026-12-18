@@ -6,7 +6,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <CommonCrypto/CommonDigest.h>
-#include "../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
+#include "fsr4_resources.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

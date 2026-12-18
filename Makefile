@@ -362,6 +362,15 @@ plugins-lite:
 
 plugins-all: plugins plugins-lite
 
+.PHONY: plugin-appcasts test-plugin-appcasts
+SPARKLE_BIN ?= build/sparkle/bin
+plugin-appcasts: plugins-all
+	python3 tools/plugins/appcast.py --sparkle-bin "$(SPARKLE_BIN)"
+	$(MAKE) test-plugin-appcasts
+
+test-plugin-appcasts:
+	python3 tests/plugins/appcast.py
+
 test-plugins-lite: plugins-lite build/tests/plugin_smoke
 	build/tests/plugin_smoke --lite
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // One model per bundle. No hooks, manager calls, registration or global symbols.
 #include "../../third_party/mfxswitch/src/runtime/MFXSwitchPlugin.h"
-#include "../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
+#include "../fsr41x/fsr4_resources.h"
 #include "fsr4_temporal_input.h"
 #include "FSR4Packing.h"
 #include <mutex>

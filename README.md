@@ -30,15 +30,28 @@ Install the desired bundles with a plugin-capable MFXSwitch provider. They use a
 
 Standard Full and Lite support outputs up to **7680×4320**. The runtime selects the 4320 tier when the output exceeds 3840 pixels wide or 2160 pixels high, including 5120×1440 and 5120×2880. The tier reuses the existing normal and Ultra Performance weights. RG bundles keep their smaller network tiers and their existing output limits.
 
+### Sparkle updates
+
+Build 3 introduces a separate [Sparkle feed](https://sparkle-project.org/documentation/publishing/) for Full, FullRG, Lite and LiteRG. The manager handles update checks and consent. The plugins keep ABI 1 and do not load Sparkle into games. Use a manager with MFXSwitch feed support. Older installations need a one-time manual upgrade or a manager release that bundles the new plugins. A manual override takes precedence over a bundled plugin. Restart running games after updating.
+
+Each signed plugin pins its own HTTPS feed at `https://github.com/pikandchute/fsr4-mfxplugin/releases/latest/download/<name>.xml` and the project's Ed25519 public key. The latest public GitHub release must carry all four XML assets. Test-only plugin IDs do not advertise an update feed.
+
+#### Publisher workflow
+
+1. Set `BUILD` in [appcast.py](tools/plugins/appcast.py) to a strictly higher number for each release. It controls all four bundle versions and the `plugins-<BUILD>` GitHub tag. The FSR model version stays separate.
+2. Use the official [Sparkle 2.11 or later tools](https://github.com/sparkle-project/Sparkle/releases) on the signing Mac. The Keychain account is `io.github.pikandchute.fsr4-mfxplugin`. Keep the private key backed up securely outside the checkout. Ordinary plugin builds only need the public key. A new key or feed requires a manual upgrade.
+3. With the Lite inputs imported, run `make plugin-appcasts SPARKLE_BIN=/path/to/Sparkle/bin`. This builds the universal plugins and stages four ZIPs and four XML feeds in `dist/plugins-<BUILD>/`. It refuses to overwrite a staged release. Run `make test-plugin-appcasts` to repeat verification offline using CryptoKit and macOS code signing.
+4. Create a draft GitHub release with the matching tag. Upload the four ZIPs first, then the XML files, preserving their filenames and bytes. Publish the complete release as **Latest**. For example, build 3 uses tag `plugins-3`, archive `Lite-3.zip` and feed `Lite.xml`. Keep versioned archives available and never replace a published build. The build commands do not publish anything.
+
 ### Runtime weights
 
-The provider supplies the normal and Ultra Performance initializers from the [MFXSwitch weight catalog](third_party/mfxswitch/docs/mfxswitch_weights.json). Standard and RG use the same two files for each family. Each plugin verifies both sizes and SHA-256 digests before accepting the provider. Missing or corrupt weights prevent loading and can be retried after the store is repaired.
+The provider supplies the normal and Ultra Performance initializers from the [FSR 4 manifest inputs](src/fsr41x/fsr4_weights.json). Standard and RG use the same two files for each family. Each plugin verifies both sizes and SHA-256 digests before accepting the provider. Missing or corrupt weights prevent loading and can be retried after the store is repaired.
 
 On first successful load, each plugin packs both presets in memory, including SIMD Winograd coefficients and reduced-grid heads. Full also reconstructs its POST shader tables. Scalers share those immutable results within the plugin. Session setup builds the tier-specific parameters and verifies the packed data against the dispatch manifest. No Python, disk cache or weight-store writes are needed in the game.
 
 The build still runs the offline reference generators to derive dispatch layouts and expected hashes. The plugin bundles contain shader sources, metadata and notices. Initializers, packed coefficient files, scalar neural shaders and binary tables stay outside the bundles.
 
-For provider integration tests, `python3 tools/plugins/build.py --fixture --output build/test-plugins` gives Full a test-only ID. The [plugin ABI headers and weight catalog](third_party/mfxswitch) come from [MFXSwitch b3ed54c](https://github.com/mfxswitch/mfxswitch/tree/b3ed54cf2ee16d6e5c9b38109edf554e23a2519d).
+For provider integration tests, `python3 tools/plugins/build.py --fixture --output build/test-plugins` gives Full a test-only ID. The [plugin ABI headers](third_party/mfxswitch) come from [MFXSwitch b3ed54c](https://github.com/mfxswitch/mfxswitch/tree/b3ed54cf2ee16d6e5c9b38109edf554e23a2519d).
 
 Run `make test-plugins` (Full) or `make test-plugins-lite` (Lite) to build and load each pair together, compare runtime packing against the reference digests for both presets at every packaged tier, and check handling of missing or corrupt weights and incomplete frames. Use `make test-plugins-gpu` or `make test-plugins-lite-gpu` on a Metal-capable Mac to also render 720p input at 1080p and verify temporal history and reset for each model. The tests read Full initializers from `third_party/fsr411` and Lite initializers from `build/fsr412_model`. They leave the provider's plugin store untouched.
 

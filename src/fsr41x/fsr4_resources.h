@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Shared resource identities for the well-known models in docs/mfxswitch_weights.json.
+// FSR 4 initializer identities from fsr4_weights.json.
 #pragma once
 #include <stddef.h>
 
