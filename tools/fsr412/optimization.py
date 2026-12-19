@@ -79,7 +79,7 @@ _CELL = re.compile(r"^( +)uint2 (_\d+) = uint2\(\(\(_\d+ % 8u\) << 1u\) \| \(gl_
                    r"\(gl_WorkGroupID\.xy \* uint2\(16u\)\);\n", re.M)
 
 
-def post_color_tile(text: str) -> str:
+def post_color_tile(text: str, *, side=POST_TILE_SIDE) -> str:
     """Specialize POST to read its nine prepared-colour taps from a tile.
 
     Returns a second POST kernel ("post_tile"); the host selects it only
@@ -131,7 +131,6 @@ def post_color_tile(text: str) -> str:
             not re.search(rf"^{re.escape(cell[1])}if \(any\({re.escape(cell[2])} >= _\d+\)\)\n", text[cell.end():], re.M)):
         raise ValueError("Lite POST group mapping changed")
     indent = cell[1]
-    side = POST_TILE_SIDE
     fill = (f"{indent}// Clamped prepared colour of this group's 32x32-pixel footprint.\n"
             f"{indent}const int2 fsr412TileOrigin = int2(floor(float2(gl_WorkGroupID.xy * uint2(32u)) * "
             f"MLSR_Optimized_Constants.inv_scale + MLSR_Optimized_Constants.jitter)) - int2(3);\n"
@@ -417,10 +416,14 @@ def inline_tile_color(text: str, prepare: str, stage: str) -> str:
     formula = re.search(r"float3 value = (.+);", prepare)
     if not load or not formula or text.count(binding) != 1 or text.count("r_prepared_color") != 2:
         raise ValueError("Lite tiled color binding or load changed")
-    # With manual exposure, POST already normalizes zero to one just like
-    # fsr411_exposure. Auto exposure uses a different source and stays cached.
-    gain = {"pre": "r_auto_exposure_texture.read(uint2(0u), 0u).x",
-            "post": "fsr412Exposure"}[stage]
+    # PRE and auto-exposed POST read the same texel as prepare_color.
+    # Manual POST already normalizes zero exposure to one.
+    if stage == "post" and "const float fsr412Exposure =" in text:
+        gain = "fsr412Exposure"
+    elif stage in ("pre", "post") and "texture2d<float> r_auto_exposure_texture [[" in text:
+        gain = "r_auto_exposure_texture.read(uint2(0u), 0u).x"
+    else:
+        raise ValueError("Lite tiled exposure binding changed")
     expression = formula[1].replace("pixel", load[1]).replace(
         "exposure", f"({gain} / MLSR_Optimized_Constants.preExposure)")
     return text.replace(binding, "").replace(load[0], expression)

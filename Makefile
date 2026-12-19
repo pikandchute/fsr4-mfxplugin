@@ -334,6 +334,8 @@ fsr41-quality:
 	    --optimize 1 --external-post-cnb 1 --post-cnb-alias 1; \
 	  python3 tools/fsr412/compile_fsr412.py --builddir "$(FSR41_CACHE_DIR)" --res $$tier \
 	    --depth-inverted 1 --low-res-mv 1 --auto-exposure 0 --optimize 1 --external-post-cnb 1; \
+	  python3 tools/fsr412/compile_fsr412.py --builddir "$(FSR41_CACHE_DIR)" --res $$tier \
+	    --depth-inverted 1 --low-res-mv 1 --auto-exposure 1 --optimize 1 --external-post-cnb 1; \
 	  python3 tools/fsr411/gen_fsr411_native.py --tier $$tier --preset normal --profile exact \
 	    --outdir "$(FSR41_CACHE_DIR)/fsr411_native_$$tier"; \
 	  python3 tools/fsr412/native_model.py --tier $$tier --preset normal --profile int8-lite \

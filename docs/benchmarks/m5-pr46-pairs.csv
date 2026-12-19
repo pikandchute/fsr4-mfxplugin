@@ -1,0 +1,535 @@
+experiment,model,height,batch,pair,first,before_ms,after_ms,output_matches_of_24,history_matches_of_24
+half bounds,Lite RG,1440,1,1,before,2.464375,2.438667,24,24
+half bounds,Lite RG,1440,1,2,after,2.473771,2.439479,24,24
+half bounds,Lite RG,1440,1,3,before,2.496500,2.472333,24,24
+half bounds,Lite RG,1440,1,4,after,2.494229,2.459958,24,24
+half bounds,Lite RG,1440,1,5,before,2.505479,2.453875,24,24
+half bounds,Lite RG,1440,1,6,after,2.499187,2.454562,24,24
+half bounds,Full RG,1440,1,1,before,3.418812,3.356229,24,24
+half bounds,Full RG,1440,1,2,after,3.404708,3.355333,24,24
+half bounds,Full RG,1440,1,3,before,3.379792,3.405042,24,24
+half bounds,Full RG,1440,1,4,after,3.406979,3.384375,24,24
+half bounds,Full RG,1440,1,5,before,3.382292,3.392062,24,24
+half bounds,Full RG,1440,1,6,after,3.459688,3.379792,24,24
+half bounds,Lite RG,1080,1,1,before,1.971708,1.800187,24,24
+half bounds,Lite RG,1080,1,2,after,1.718583,1.775333,24,24
+half bounds,Lite RG,1080,1,3,before,1.636792,1.587812,24,24
+half bounds,Lite RG,1080,1,4,after,1.557854,1.521937,24,24
+half bounds,Lite RG,1080,1,5,before,1.554188,1.534500,24,24
+half bounds,Lite RG,1080,1,6,after,1.560937,1.525979,24,24
+half bounds,Full RG,1080,1,1,before,1.955021,1.923604,24,24
+half bounds,Full RG,1080,1,2,after,1.953813,1.927104,24,24
+half bounds,Full RG,1080,1,3,before,1.948146,1.918833,24,24
+half bounds,Full RG,1080,1,4,after,1.954313,1.930500,24,24
+half bounds,Full RG,1080,1,5,before,1.944479,1.924042,24,24
+half bounds,Full RG,1080,1,6,after,1.942687,1.920354,24,24
+constant scale,Full RG,1440,1,1,before,3.428042,3.449708,24,24
+constant scale,Full RG,1440,1,2,after,3.446917,3.460167,24,24
+constant scale,Full RG,1440,1,3,before,3.423375,3.423688,24,24
+constant scale,Full RG,1440,1,4,after,3.471208,3.508437,24,24
+constant scale,Full RG,1440,1,5,before,3.437646,3.487750,24,24
+constant scale,Full RG,1440,1,6,after,3.418542,3.493104,24,24
+constant scale,Full RG,1080,1,1,before,1.960021,1.967313,24,24
+constant scale,Full RG,1080,1,2,after,1.950667,2.096167,24,24
+constant scale,Full RG,1080,1,3,before,1.986896,1.972188,24,24
+constant scale,Full RG,1080,1,4,after,1.954500,1.964125,24,24
+constant scale,Full RG,1080,1,5,before,1.957167,1.945500,24,24
+constant scale,Full RG,1080,1,6,after,2.001417,1.998521,24,24
+omit reprojection,Full RG,1440,1,1,before,3.384854,3.373750,24,24
+omit reprojection,Full RG,1440,1,2,after,3.436500,3.366792,24,24
+omit reprojection,Full RG,1440,1,3,before,3.429167,3.391729,24,24
+omit reprojection,Full RG,1440,1,4,after,3.407750,3.355312,24,24
+omit reprojection,Full RG,1440,1,5,before,3.430250,3.405979,24,24
+omit reprojection,Full RG,1440,1,6,after,3.424875,3.406208,24,24
+omit reprojection,Full RG,1080,1,1,before,1.945792,1.927021,24,24
+omit reprojection,Full RG,1080,1,2,after,1.953354,1.957188,24,24
+omit reprojection,Full RG,1080,1,3,before,1.947750,1.922187,24,24
+omit reprojection,Full RG,1080,1,4,after,1.951500,1.925729,24,24
+omit reprojection,Full RG,1080,1,5,before,1.956979,1.928271,24,24
+omit reprojection,Full RG,1080,1,6,after,1.952042,1.923042,24,24
+18x18 RG depth,Full RG,1440,1,1,before,3.439875,3.408250,24,24
+18x18 RG depth,Full RG,1440,1,2,after,3.441833,3.407729,24,24
+18x18 RG depth,Full RG,1440,1,3,before,3.466583,3.432792,24,24
+18x18 RG depth,Full RG,1440,1,4,after,3.443187,3.405875,24,24
+18x18 RG depth,Full RG,1440,1,5,before,3.429562,3.405687,24,24
+18x18 RG depth,Full RG,1440,1,6,after,3.439000,3.408208,24,24
+18x18 RG depth,Full RG,1080,1,1,before,1.953312,1.934167,24,24
+18x18 RG depth,Full RG,1080,1,2,after,1.949500,1.935979,24,24
+18x18 RG depth,Full RG,1080,1,3,before,1.951208,1.935771,24,24
+18x18 RG depth,Full RG,1080,1,4,after,1.949229,1.937000,24,24
+18x18 RG depth,Full RG,1080,1,5,before,1.952833,1.938125,24,24
+18x18 RG depth,Full RG,1080,1,6,after,1.948021,1.933521,24,24
+14x14 PRE,Lite,1440,1,1,before,3.048396,3.020146,24,24
+14x14 PRE,Lite,1440,1,2,after,3.045104,3.028521,24,24
+14x14 PRE,Lite,1440,1,3,before,3.035521,3.025542,24,24
+14x14 PRE,Lite,1440,1,4,after,3.050375,3.023458,24,24
+14x14 PRE,Lite,1440,1,5,before,3.057792,3.034667,24,24
+14x14 PRE,Lite,1440,1,6,after,3.052229,3.027708,24,24
+14x14 PRE,Lite,1080,1,1,before,1.738854,1.737125,24,24
+14x14 PRE,Lite,1080,1,2,after,1.751813,1.734812,24,24
+14x14 PRE,Lite,1080,1,3,before,1.744646,1.745438,24,24
+14x14 PRE,Lite,1080,1,4,after,1.900583,1.756167,24,24
+14x14 PRE,Lite,1080,1,5,before,1.755625,1.731062,24,24
+14x14 PRE,Lite,1080,1,6,after,1.745542,1.737000,24,24
+inline auto exposure,Lite,1440,1,1,before,3.720396,3.516083,24,24
+inline auto exposure,Lite,1440,1,2,after,3.734562,3.529896,24,24
+inline auto exposure,Lite,1440,1,3,before,4.088563,3.582021,24,24
+inline auto exposure,Lite,1440,1,4,after,3.731833,3.582208,24,24
+inline auto exposure,Lite,1440,1,5,before,3.754500,3.545792,24,24
+inline auto exposure,Lite,1440,1,6,after,3.727208,3.551000,24,24
+inline auto exposure,Lite,1080,1,1,before,2.073771,1.988646,24,24
+inline auto exposure,Lite,1080,1,2,after,2.082833,1.992479,24,24
+inline auto exposure,Lite,1080,1,3,before,2.101646,2.012646,24,24
+inline auto exposure,Lite,1080,1,4,after,2.104708,2.007333,24,24
+inline auto exposure,Lite,1080,1,5,before,2.086188,2.032875,24,24
+inline auto exposure,Lite,1080,1,6,after,2.104083,2.028125,24,24
+inline native AA,Lite,1440,1,1,before,5.610167,3.851813,24,24
+inline native AA,Lite,1440,1,2,after,5.511604,3.868396,24,24
+inline native AA,Lite,1440,1,3,before,5.495167,3.885458,24,24
+inline native AA,Lite,1440,1,4,after,5.471896,3.905979,24,24
+inline native AA,Lite,1440,1,5,before,5.477292,3.882500,24,24
+inline native AA,Lite,1440,1,6,after,5.629292,3.912125,24,24
+inline native AA,Lite,1080,1,1,before,3.727021,2.191604,24,24
+inline native AA,Lite,1080,1,2,after,3.059458,2.195104,24,24
+inline native AA,Lite,1080,1,3,before,3.054417,2.186500,24,24
+inline native AA,Lite,1080,1,4,after,3.058063,2.194875,24,24
+inline native AA,Lite,1080,1,5,before,3.058771,2.199479,24,24
+inline native AA,Lite,1080,1,6,after,3.063708,2.199958,24,24
+16-cell heads,Lite RG,1440,1,1,before,2.557938,2.581479,24,24
+16-cell heads,Lite RG,1440,1,2,after,2.499625,2.499417,24,24
+16-cell heads,Lite RG,1440,1,3,before,2.497021,2.501396,24,24
+16-cell heads,Lite RG,1440,1,4,after,2.501771,2.496000,24,24
+16-cell heads,Lite RG,1440,1,5,before,2.503188,2.498333,24,24
+16-cell heads,Lite RG,1440,1,6,after,2.494271,2.501375,24,24
+16-cell heads,Full RG,1440,1,1,before,3.442667,3.428750,24,24
+16-cell heads,Full RG,1440,1,2,after,3.421312,3.427771,24,24
+16-cell heads,Full RG,1440,1,3,before,3.775979,3.439875,24,24
+16-cell heads,Full RG,1440,1,4,after,3.443625,3.516000,24,24
+16-cell heads,Full RG,1440,1,5,before,3.430667,3.451500,24,24
+16-cell heads,Full RG,1440,1,6,after,3.471604,3.454542,24,24
+16-cell heads,Lite RG,1080,1,1,before,2.400479,1.946521,24,24
+16-cell heads,Lite RG,1080,1,2,after,1.569688,1.622021,24,24
+16-cell heads,Lite RG,1080,1,3,before,1.560250,1.582562,24,24
+16-cell heads,Lite RG,1080,1,4,after,1.601313,1.592563,24,24
+16-cell heads,Lite RG,1080,1,5,before,1.608875,1.638125,24,24
+16-cell heads,Lite RG,1080,1,6,after,1.588542,1.573625,24,24
+16-cell heads,Full RG,1080,1,1,before,1.946187,1.952625,24,24
+16-cell heads,Full RG,1080,1,2,after,1.947896,1.949396,24,24
+16-cell heads,Full RG,1080,1,3,before,1.956562,1.950625,24,24
+16-cell heads,Full RG,1080,1,4,after,1.944354,1.953354,24,24
+16-cell heads,Full RG,1080,1,5,before,1.953812,1.980250,24,24
+16-cell heads,Full RG,1080,1,6,after,2.029250,2.018750,24,24
+omit + tile,Full RG,1440,1,1,before,3.402646,3.321125,24,24
+omit + tile,Full RG,1440,1,2,after,3.387812,3.317146,24,24
+omit + tile,Full RG,1440,1,3,before,3.433708,3.327167,24,24
+omit + tile,Full RG,1440,1,4,after,3.382042,3.355750,24,24
+omit + tile,Full RG,1440,1,5,before,3.422792,3.316750,24,24
+omit + tile,Full RG,1440,1,6,after,3.428812,3.371417,24,24
+omit + tile,Full RG,1080,1,1,before,1.949583,1.907646,24,24
+omit + tile,Full RG,1080,1,2,after,1.944375,1.908917,24,24
+omit + tile,Full RG,1080,1,3,before,1.951500,1.910583,24,24
+omit + tile,Full RG,1080,1,4,after,1.949188,1.904875,24,24
+omit + tile,Full RG,1080,1,5,before,1.953312,1.911062,24,24
+omit + tile,Full RG,1080,1,6,after,1.950146,1.914167,24,24
+18x18 native depth,Full,1440,1,1,before,5.161271,5.196875,24,24
+18x18 native depth,Full,1440,1,2,after,5.173313,5.193833,24,24
+18x18 native depth,Full,1440,1,3,before,5.259750,5.264146,24,24
+18x18 native depth,Full,1440,1,4,after,5.221146,5.253708,24,24
+18x18 native depth,Full,1440,1,5,before,5.201542,5.267146,24,24
+18x18 native depth,Full,1440,1,6,after,5.267708,5.259563,24,24
+18x18 native depth,Full,1080,1,1,before,2.944000,3.133917,24,24
+18x18 native depth,Full,1080,1,2,after,3.068167,3.040937,24,24
+18x18 native depth,Full,1080,1,3,before,2.989812,2.977417,24,24
+18x18 native depth,Full,1080,1,4,after,2.978958,2.933771,24,24
+18x18 native depth,Full,1080,1,5,before,3.025292,3.029958,24,24
+18x18 native depth,Full,1080,1,6,after,3.013000,2.980625,24,24
+shared PRE color,Full,1440,1,1,before,4.964271,4.846208,24,24
+shared PRE color,Full,1440,1,2,after,4.944333,4.857354,24,24
+shared PRE color,Full,1440,1,3,before,4.957875,4.962833,24,24
+shared PRE color,Full,1440,1,4,after,5.745688,4.970021,24,24
+shared PRE color,Full,1440,1,5,before,5.740437,5.849542,24,24
+shared PRE color,Full,1440,1,6,after,4.898958,4.878750,24,24
+shared PRE color,Full,1080,1,1,before,2.841979,2.823292,24,24
+shared PRE color,Full,1080,1,2,after,2.849688,2.839875,24,24
+shared PRE color,Full,1080,1,3,before,2.845771,2.817500,24,24
+shared PRE color,Full,1080,1,4,after,2.848708,2.829542,24,24
+shared PRE color,Full,1080,1,5,before,2.854583,2.840250,24,24
+shared PRE color,Full,1080,1,6,after,2.852458,2.806229,24,24
+direct depth,Lite,1440,1,1,before,3.134313,3.118375,24,24
+direct depth,Lite,1440,1,2,after,3.122917,3.103500,24,24
+direct depth,Lite,1440,1,3,before,3.153375,3.148063,24,24
+direct depth,Lite,1440,1,4,after,3.140146,3.107333,24,24
+direct depth,Lite,1440,1,5,before,3.133625,3.100250,24,24
+direct depth,Lite,1440,1,6,after,3.107125,3.148896,24,24
+direct depth,Full,1440,1,1,before,4.879208,4.837042,24,24
+direct depth,Full,1440,1,2,after,4.923542,4.910021,24,24
+direct depth,Full,1440,1,3,before,4.927771,4.933354,24,24
+direct depth,Full,1440,1,4,after,5.034979,4.894458,24,24
+direct depth,Full,1440,1,5,before,4.914313,4.954521,24,24
+direct depth,Full,1440,1,6,after,4.907667,4.970354,24,24
+direct depth,Lite,1080,1,1,before,1.754875,1.741229,24,24
+direct depth,Lite,1080,1,2,after,1.758437,1.753792,24,24
+direct depth,Lite,1080,1,3,before,1.760042,1.743812,24,24
+direct depth,Lite,1080,1,4,after,1.760583,1.743917,24,24
+direct depth,Lite,1080,1,5,before,1.762208,1.748938,24,24
+direct depth,Lite,1080,1,6,after,1.756438,1.746854,24,24
+direct depth,Full,1080,1,1,before,2.892542,2.849604,24,24
+direct depth,Full,1080,1,2,after,2.870021,2.851604,24,24
+direct depth,Full,1080,1,3,before,2.823354,2.849875,24,24
+direct depth,Full,1080,1,4,after,2.860021,2.848062,24,24
+direct depth,Full,1080,1,5,before,2.882958,2.855625,24,24
+direct depth,Full,1080,1,6,after,2.881000,2.851062,24,24
+shared PRE color,Full,1440,2,1,after,4.913729,4.828187,24,24
+shared PRE color,Full,1440,2,2,before,4.979188,4.967021,24,24
+shared PRE color,Full,1440,2,3,after,4.959833,4.953042,24,24
+shared PRE color,Full,1440,2,4,before,4.998854,4.895354,24,24
+shared PRE color,Full,1440,2,5,after,4.900396,4.897229,24,24
+shared PRE color,Full,1440,2,6,before,4.884438,4.945521,24,24
+shared PRE color,Full,1440,2,7,after,4.969604,4.858562,24,24
+shared PRE color,Full,1440,2,8,before,4.924875,4.947708,24,24
+shared PRE color,Full,1440,2,9,after,4.998083,4.944729,24,24
+shared PRE color,Full,1440,2,10,before,4.939500,4.973958,24,24
+shared PRE color,Full,1080,2,1,after,2.858854,2.834000,24,24
+shared PRE color,Full,1080,2,2,before,2.909229,2.799708,24,24
+shared PRE color,Full,1080,2,3,after,2.769313,2.765021,24,24
+shared PRE color,Full,1080,2,4,before,2.768833,2.759896,24,24
+shared PRE color,Full,1080,2,5,after,2.779562,2.786229,24,24
+shared PRE color,Full,1080,2,6,before,2.796188,2.810437,24,24
+shared PRE color,Full,1080,2,7,after,2.815688,2.797063,24,24
+shared PRE color,Full,1080,2,8,before,2.784292,2.759042,24,24
+shared PRE color,Full,1080,2,9,after,2.830604,2.802292,24,24
+shared PRE color,Full,1080,2,10,before,2.805417,2.828687,24,24
+14x14 PRE,Lite,1440,2,1,after,3.098437,3.044854,24,24
+14x14 PRE,Lite,1440,2,2,before,3.030667,3.033354,24,24
+14x14 PRE,Lite,1440,2,3,after,3.054500,3.084771,24,24
+14x14 PRE,Lite,1440,2,4,before,3.080625,3.138250,24,24
+14x14 PRE,Lite,1440,2,5,after,3.136250,3.626000,24,24
+14x14 PRE,Lite,1440,2,6,before,3.156917,3.102813,24,24
+14x14 PRE,Lite,1440,2,7,after,3.111771,3.101437,24,24
+14x14 PRE,Lite,1440,2,8,before,3.086333,3.107750,24,24
+14x14 PRE,Lite,1440,2,9,after,3.250375,3.126500,24,24
+14x14 PRE,Lite,1440,2,10,before,3.170813,3.051083,24,24
+14x14 PRE,Lite,1080,2,1,after,1.742250,1.726792,24,24
+14x14 PRE,Lite,1080,2,2,before,1.739542,1.726937,24,24
+14x14 PRE,Lite,1080,2,3,after,1.746458,1.738646,24,24
+14x14 PRE,Lite,1080,2,4,before,1.741354,1.724063,24,24
+14x14 PRE,Lite,1080,2,5,after,1.741063,1.729250,24,24
+14x14 PRE,Lite,1080,2,6,before,1.743521,1.742042,24,24
+14x14 PRE,Lite,1080,2,7,after,1.745583,1.738729,24,24
+14x14 PRE,Lite,1080,2,8,before,1.740000,1.736312,24,24
+14x14 PRE,Lite,1080,2,9,after,1.740354,1.750500,24,24
+14x14 PRE,Lite,1080,2,10,before,1.740063,1.734563,24,24
+direct depth,Lite,1440,2,1,after,3.083896,3.053833,24,24
+direct depth,Lite,1440,2,2,before,3.075542,3.066000,24,24
+direct depth,Lite,1440,2,3,after,3.100354,3.047917,24,24
+direct depth,Lite,1440,2,4,before,3.084604,3.045062,24,24
+direct depth,Lite,1440,2,5,after,3.105208,3.037104,24,24
+direct depth,Lite,1440,2,6,before,3.074125,3.047542,24,24
+direct depth,Lite,1440,2,7,after,3.081562,3.043625,24,24
+direct depth,Lite,1440,2,8,before,3.088687,3.057625,24,24
+direct depth,Lite,1440,2,9,after,3.103375,3.055167,24,24
+direct depth,Lite,1440,2,10,before,3.101375,3.065750,24,24
+direct depth,Full,1440,2,1,after,4.874521,4.835688,24,24
+direct depth,Full,1440,2,2,before,4.881854,4.836062,24,24
+direct depth,Full,1440,2,3,after,4.878958,4.844312,24,24
+direct depth,Full,1440,2,4,before,4.948625,4.957188,24,24
+direct depth,Full,1440,2,5,after,4.939437,4.931583,24,24
+direct depth,Full,1440,2,6,before,4.931625,4.956333,24,24
+direct depth,Full,1440,2,7,after,4.898771,4.957292,24,24
+direct depth,Full,1440,2,8,before,4.962063,4.973771,24,24
+direct depth,Full,1440,2,9,after,4.991604,4.972083,24,24
+direct depth,Full,1440,2,10,before,4.928104,4.958500,24,24
+direct depth,Lite,1080,2,1,after,1.762479,1.741479,24,24
+direct depth,Lite,1080,2,2,before,1.767167,1.743229,24,24
+direct depth,Lite,1080,2,3,after,1.759021,1.747625,24,24
+direct depth,Lite,1080,2,4,before,1.762583,1.751937,24,24
+direct depth,Lite,1080,2,5,after,1.762771,1.746521,24,24
+direct depth,Lite,1080,2,6,before,1.758000,1.749917,24,24
+direct depth,Lite,1080,2,7,after,1.760583,1.745000,24,24
+direct depth,Lite,1080,2,8,before,1.760000,1.748271,24,24
+direct depth,Lite,1080,2,9,after,1.757563,1.745813,24,24
+direct depth,Lite,1080,2,10,before,1.765542,1.743646,24,24
+direct depth,Full,1080,2,1,after,2.806375,2.838479,24,24
+direct depth,Full,1080,2,2,before,2.852167,2.838125,24,24
+direct depth,Full,1080,2,3,after,2.872583,2.845125,24,24
+direct depth,Full,1080,2,4,before,2.812729,2.844000,24,24
+direct depth,Full,1080,2,5,after,2.824708,2.852500,24,24
+direct depth,Full,1080,2,6,before,2.862521,2.839542,24,24
+direct depth,Full,1080,2,7,after,2.848500,2.846083,24,24
+direct depth,Full,1080,2,8,before,2.873354,2.855167,24,24
+direct depth,Full,1080,2,9,after,2.871146,2.852625,24,24
+direct depth,Full,1080,2,10,before,2.883646,2.853125,24,24
+combined trial with compact Lite,Lite RG,1440,1,1,before,2.458250,2.432604,24,24
+combined trial with compact Lite,Lite RG,1440,1,2,after,2.467667,2.464937,24,24
+combined trial with compact Lite,Lite RG,1440,1,3,before,2.492750,2.442250,24,24
+combined trial with compact Lite,Lite RG,1440,1,4,after,2.485437,2.438396,24,24
+combined trial with compact Lite,Lite RG,1440,1,5,before,2.486604,2.440000,24,24
+combined trial with compact Lite,Lite RG,1440,1,6,after,2.482125,2.446375,24,24
+combined trial with compact Lite,Full RG,1440,1,1,before,3.379687,3.263688,24,24
+combined trial with compact Lite,Full RG,1440,1,2,after,3.418333,3.267104,24,24
+combined trial with compact Lite,Full RG,1440,1,3,before,3.425521,3.281292,24,24
+combined trial with compact Lite,Full RG,1440,1,4,after,3.437083,3.279167,24,24
+combined trial with compact Lite,Full RG,1440,1,5,before,3.441875,3.272646,24,24
+combined trial with compact Lite,Full RG,1440,1,6,after,3.438750,3.298646,24,24
+combined trial with compact Lite,Lite,1440,1,1,before,3.033896,3.041021,24,24
+combined trial with compact Lite,Lite,1440,1,2,after,3.050771,3.028187,24,24
+combined trial with compact Lite,Lite,1440,1,3,before,3.035042,3.035375,24,24
+combined trial with compact Lite,Lite,1440,1,4,after,3.072021,3.054979,24,24
+combined trial with compact Lite,Lite,1440,1,5,before,3.048188,3.067979,24,24
+combined trial with compact Lite,Lite,1440,1,6,after,3.063938,3.038187,24,24
+combined trial with compact Lite,Full,1440,1,1,before,4.859938,4.841313,24,24
+combined trial with compact Lite,Full,1440,1,2,after,4.868062,4.843625,24,24
+combined trial with compact Lite,Full,1440,1,3,before,4.924021,4.891917,24,24
+combined trial with compact Lite,Full,1440,1,4,after,4.861125,4.876354,24,24
+combined trial with compact Lite,Full,1440,1,5,before,4.893979,5.001667,24,24
+combined trial with compact Lite,Full,1440,1,6,after,9.397000,9.001479,24,24
+combined trial with compact Lite,Lite RG,1080,1,1,before,3.309479,3.202250,24,24
+combined trial with compact Lite,Lite RG,1080,1,2,after,1.563896,1.540000,24,24
+combined trial with compact Lite,Lite RG,1080,1,3,before,3.146458,3.237437,24,24
+combined trial with compact Lite,Lite RG,1080,1,4,after,3.220813,3.233125,24,24
+combined trial with compact Lite,Lite RG,1080,1,5,before,3.148500,3.101062,24,24
+combined trial with compact Lite,Lite RG,1080,1,6,after,1.561354,3.118729,24,24
+combined trial with compact Lite,Full RG,1080,1,1,before,3.375250,3.325188,24,24
+combined trial with compact Lite,Full RG,1080,1,2,after,3.453958,3.463146,24,24
+combined trial with compact Lite,Full RG,1080,1,3,before,1.962312,1.886521,24,24
+combined trial with compact Lite,Full RG,1080,1,4,after,1.952979,1.887896,24,24
+combined trial with compact Lite,Full RG,1080,1,5,before,1.955354,1.885042,24,24
+combined trial with compact Lite,Full RG,1080,1,6,after,1.954604,1.878625,24,24
+combined trial with compact Lite,Lite,1080,1,1,before,1.731792,1.737979,24,24
+combined trial with compact Lite,Lite,1080,1,2,after,1.742521,1.744271,24,24
+combined trial with compact Lite,Lite,1080,1,3,before,1.740396,1.745979,24,24
+combined trial with compact Lite,Lite,1080,1,4,after,1.742063,1.740604,24,24
+combined trial with compact Lite,Lite,1080,1,5,before,1.738771,1.736042,24,24
+combined trial with compact Lite,Lite,1080,1,6,after,1.738188,1.743187,24,24
+combined trial with compact Lite,Full,1080,1,1,before,2.844646,2.844750,24,24
+combined trial with compact Lite,Full,1080,1,2,after,2.852833,2.850417,24,24
+combined trial with compact Lite,Full,1080,1,3,before,2.847583,2.854854,24,24
+combined trial with compact Lite,Full,1080,1,4,after,2.851792,2.853375,24,24
+combined trial with compact Lite,Full,1080,1,5,before,2.854562,2.855021,24,24
+combined trial with compact Lite,Full,1080,1,6,after,2.854646,2.854208,24,24
+final AE,Lite,1440,1,1,before,3.750479,3.547750,24,24
+final AE,Lite,1440,1,2,after,3.773563,3.550167,24,24
+final AE,Lite,1440,1,3,before,3.769813,3.583042,24,24
+final AE,Lite,1440,1,4,after,3.733146,3.547604,24,24
+final AE,Lite,1440,1,5,before,3.740125,3.601750,24,24
+final AE,Lite,1440,1,6,after,3.732000,3.546312,24,24
+final AE,Lite,1080,1,1,before,2.109562,2.041562,24,24
+final AE,Lite,1080,1,2,after,2.114583,2.038646,24,24
+final AE,Lite,1080,1,3,before,2.114104,2.030333,24,24
+final AE,Lite,1080,1,4,after,2.119854,2.039000,24,24
+final AE,Lite,1080,1,5,before,2.121104,2.038313,24,24
+final AE,Lite,1080,1,6,after,2.119021,2.045417,24,24
+final AE native AA,Lite,1440,1,1,before,5.489083,3.882813,24,24
+final AE native AA,Lite,1440,1,2,after,5.486542,3.884229,24,24
+final AE native AA,Lite,1440,1,3,before,5.481625,3.887146,24,24
+final AE native AA,Lite,1440,1,4,after,5.508312,3.892000,24,24
+final AE native AA,Lite,1440,1,5,before,5.489042,3.900146,24,24
+final AE native AA,Lite,1440,1,6,after,5.503667,3.903333,24,24
+final AE native AA,Lite,1080,1,1,before,3.062500,2.211563,24,24
+final AE native AA,Lite,1080,1,2,after,3.060583,2.219833,24,24
+final AE native AA,Lite,1080,1,3,before,3.063604,2.218729,24,24
+final AE native AA,Lite,1080,1,4,after,3.062021,2.221146,24,24
+final AE native AA,Lite,1080,1,5,before,3.065667,2.235438,24,24
+final AE native AA,Lite,1080,1,6,after,3.072396,2.234042,24,24
+depth trial with compact Lite,Lite,1440,1,1,before,3.074250,3.086146,24,24
+depth trial with compact Lite,Lite,1440,1,2,after,3.115146,3.062333,24,24
+depth trial with compact Lite,Lite,1440,1,3,before,3.123917,3.097062,24,24
+depth trial with compact Lite,Lite,1440,1,4,after,3.167146,3.100771,24,24
+depth trial with compact Lite,Lite,1440,1,5,before,3.152812,3.118354,24,24
+depth trial with compact Lite,Lite,1440,1,6,after,3.172000,3.166167,24,24
+depth trial with compact Lite,Full,1440,1,1,before,4.939646,4.898063,24,24
+depth trial with compact Lite,Full,1440,1,2,after,4.983063,4.923687,24,24
+depth trial with compact Lite,Full,1440,1,3,before,4.966958,4.939312,24,24
+depth trial with compact Lite,Full,1440,1,4,after,5.016875,4.920125,24,24
+depth trial with compact Lite,Full,1440,1,5,before,5.005812,4.929854,24,24
+depth trial with compact Lite,Full,1440,1,6,after,4.996708,5.009104,24,24
+depth trial with compact Lite,Lite,1080,1,1,before,1.961833,1.952271,24,24
+depth trial with compact Lite,Lite,1080,1,2,after,1.844833,1.857688,24,24
+depth trial with compact Lite,Lite,1080,1,3,before,1.833750,1.863271,24,24
+depth trial with compact Lite,Lite,1080,1,4,after,1.918375,1.855625,24,24
+depth trial with compact Lite,Lite,1080,1,5,before,1.865729,1.841875,24,24
+depth trial with compact Lite,Lite,1080,1,6,after,1.915625,1.819667,24,24
+depth trial with compact Lite,Full,1080,1,1,before,2.876104,2.860229,24,24
+depth trial with compact Lite,Full,1080,1,2,after,3.101438,2.940333,24,24
+depth trial with compact Lite,Full,1080,1,3,before,3.028854,2.958229,24,24
+depth trial with compact Lite,Full,1080,1,4,after,3.162625,2.941104,24,24
+depth trial with compact Lite,Full,1080,1,5,before,3.078208,3.008271,24,24
+depth trial with compact Lite,Full,1080,1,6,after,3.283271,3.681958,24,24
+combined trial with compact Lite,Lite RG,1440,2,1,after,2.454562,2.414833,24,24
+combined trial with compact Lite,Lite RG,1440,2,2,before,2.450687,2.426125,24,24
+combined trial with compact Lite,Lite RG,1440,2,3,after,2.457500,2.430875,24,24
+combined trial with compact Lite,Lite RG,1440,2,4,before,2.474104,2.429208,24,24
+combined trial with compact Lite,Lite RG,1440,2,5,after,2.477250,2.434229,24,24
+combined trial with compact Lite,Lite RG,1440,2,6,before,2.469708,2.445250,24,24
+combined trial with compact Lite,Lite RG,1440,2,7,after,2.492958,2.445021,24,24
+combined trial with compact Lite,Lite RG,1440,2,8,before,2.491688,2.449792,24,24
+combined trial with compact Lite,Lite,1440,2,1,after,3.037167,3.032458,24,24
+combined trial with compact Lite,Lite,1440,2,2,before,3.079521,3.085187,24,24
+combined trial with compact Lite,Lite,1440,2,3,after,3.115063,3.236167,24,24
+combined trial with compact Lite,Lite,1440,2,4,before,3.085729,3.219250,24,24
+combined trial with compact Lite,Lite,1440,2,5,after,3.066875,3.360563,24,24
+combined trial with compact Lite,Lite,1440,2,6,before,6.279625,6.533187,24,24
+combined trial with compact Lite,Lite,1440,2,7,after,3.064333,5.001062,24,24
+combined trial with compact Lite,Lite,1440,2,8,before,3.069479,3.107271,24,24
+combined trial with compact Lite,Lite RG,1080,2,1,after,2.711333,3.438021,24,24
+combined trial with compact Lite,Lite RG,1080,2,2,before,1.555833,1.522083,24,24
+combined trial with compact Lite,Lite RG,1080,2,3,after,1.548938,1.523708,24,24
+combined trial with compact Lite,Lite RG,1080,2,4,before,1.545458,1.524812,24,24
+combined trial with compact Lite,Lite RG,1080,2,5,after,1.549583,1.521542,24,24
+combined trial with compact Lite,Lite RG,1080,2,6,before,1.550062,1.521958,24,24
+combined trial with compact Lite,Lite RG,1080,2,7,after,1.545729,1.517292,24,24
+combined trial with compact Lite,Lite RG,1080,2,8,before,1.546875,1.520021,24,24
+combined trial with compact Lite,Lite,1080,2,1,after,1.745125,1.732000,24,24
+combined trial with compact Lite,Lite,1080,2,2,before,1.748813,1.749458,24,24
+combined trial with compact Lite,Lite,1080,2,3,after,1.761062,1.747146,24,24
+combined trial with compact Lite,Lite,1080,2,4,before,1.745500,1.737771,24,24
+combined trial with compact Lite,Lite,1080,2,5,after,1.735625,1.741104,24,24
+combined trial with compact Lite,Lite,1080,2,6,before,1.738167,1.773583,24,24
+combined trial with compact Lite,Lite,1080,2,7,after,1.747104,1.741188,24,24
+combined trial with compact Lite,Lite,1080,2,8,before,1.747646,1.757792,24,24
+depth trial with compact Lite,Lite,1440,2,1,after,3.100062,3.033396,24,24
+depth trial with compact Lite,Lite,1440,2,2,before,3.129542,3.055375,24,24
+depth trial with compact Lite,Lite,1440,2,3,after,3.104062,3.051625,24,24
+depth trial with compact Lite,Lite,1440,2,4,before,3.066063,3.095000,24,24
+depth trial with compact Lite,Lite,1440,2,5,after,3.073417,3.094063,24,24
+depth trial with compact Lite,Lite,1440,2,6,before,3.118813,3.060750,24,24
+depth trial with compact Lite,Full,1440,2,1,after,4.920125,5.004583,24,24
+depth trial with compact Lite,Full,1440,2,2,before,5.014958,5.011896,24,24
+depth trial with compact Lite,Full,1440,2,3,after,5.030271,5.149688,24,24
+depth trial with compact Lite,Full,1440,2,4,before,5.015000,5.007021,24,24
+depth trial with compact Lite,Full,1440,2,5,after,5.021292,5.007125,24,24
+depth trial with compact Lite,Full,1440,2,6,before,5.068792,5.025917,24,24
+depth trial with compact Lite,Lite,1080,2,1,after,1.771958,1.769812,24,24
+depth trial with compact Lite,Lite,1080,2,2,before,1.938292,1.756146,24,24
+depth trial with compact Lite,Lite,1080,2,3,after,1.773667,1.750979,24,24
+depth trial with compact Lite,Lite,1080,2,4,before,1.777500,1.743438,24,24
+depth trial with compact Lite,Lite,1080,2,5,after,1.785521,1.762313,24,24
+depth trial with compact Lite,Lite,1080,2,6,before,1.769375,1.734292,24,24
+depth trial with compact Lite,Full,1080,2,1,after,2.854771,2.852021,24,24
+depth trial with compact Lite,Full,1080,2,2,before,2.876125,2.851000,24,24
+depth trial with compact Lite,Full,1080,2,3,after,2.891000,2.858375,24,24
+depth trial with compact Lite,Full,1080,2,4,before,2.894083,2.879333,24,24
+depth trial with compact Lite,Full,1080,2,5,after,2.882833,2.864750,24,24
+depth trial with compact Lite,Full,1080,2,6,before,2.877438,2.865333,24,24
+combined trial with compact Lite,Lite,1440,3,1,before,3.159667,3.043750,24,24
+combined trial with compact Lite,Lite,1440,3,2,after,3.035437,3.080708,24,24
+combined trial with compact Lite,Lite,1440,3,3,before,3.038500,3.027542,24,24
+combined trial with compact Lite,Lite,1440,3,4,after,3.050271,3.039438,24,24
+combined trial with compact Lite,Lite,1440,3,5,before,3.028708,3.053729,24,24
+combined trial with compact Lite,Lite,1440,3,6,after,3.041042,3.054250,24,24
+combined trial with compact Lite,Lite,1440,3,7,before,3.052958,3.042375,24,24
+combined trial with compact Lite,Lite,1440,3,8,after,3.065104,3.037354,24,24
+combined trial with compact Lite,Lite,1440,3,9,before,3.044375,3.050083,24,24
+combined trial with compact Lite,Lite,1440,3,10,after,3.039812,3.028687,24,24
+combined trial with compact Lite,Lite,1440,3,11,before,3.030188,3.070500,24,24
+combined trial with compact Lite,Lite,1440,3,12,after,3.542813,3.077500,24,24
+combined trial with compact Lite,Lite,1080,3,1,before,1.741896,1.727000,24,24
+combined trial with compact Lite,Lite,1080,3,2,after,1.735354,1.732229,24,24
+combined trial with compact Lite,Lite,1080,3,3,before,1.733187,1.731208,24,24
+combined trial with compact Lite,Lite,1080,3,4,after,2.212875,1.835500,24,24
+combined trial with compact Lite,Lite,1080,3,5,before,1.968812,1.757000,24,24
+combined trial with compact Lite,Lite,1080,3,6,after,1.738417,1.748875,24,24
+combined trial with compact Lite,Lite,1080,3,7,before,1.744583,1.742625,24,24
+combined trial with compact Lite,Lite,1080,3,8,after,1.729021,1.737500,24,24
+combined trial with compact Lite,Lite,1080,3,9,before,1.741771,1.742438,24,24
+combined trial with compact Lite,Lite,1080,3,10,after,1.797979,1.775458,24,24
+combined trial with compact Lite,Lite,1080,3,11,before,1.777979,1.760917,24,24
+combined trial with compact Lite,Lite,1080,3,12,after,1.758375,1.749396,24,24
+final standard and RG,Lite RG,1440,1,1,before,2.481458,2.446688,24,24
+final standard and RG,Lite RG,1440,1,2,after,2.486187,2.443042,24,24
+final standard and RG,Lite RG,1440,1,3,before,2.495396,2.453812,24,24
+final standard and RG,Lite RG,1440,1,4,after,2.494250,2.451250,24,24
+final standard and RG,Lite RG,1440,1,5,before,2.494250,2.444313,24,24
+final standard and RG,Lite RG,1440,1,6,after,2.494167,2.455312,24,24
+final standard and RG,Full RG,1440,1,1,before,3.382500,3.284187,24,24
+final standard and RG,Full RG,1440,1,2,after,3.419438,3.298250,24,24
+final standard and RG,Full RG,1440,1,3,before,3.377667,3.323958,24,24
+final standard and RG,Full RG,1440,1,4,after,3.431146,3.322708,24,24
+final standard and RG,Full RG,1440,1,5,before,3.391562,3.280750,24,24
+final standard and RG,Full RG,1440,1,6,after,3.398146,3.299167,24,24
+final standard and RG,Lite,1440,1,1,before,3.051750,3.044500,24,24
+final standard and RG,Lite,1440,1,2,after,3.096438,3.070687,24,24
+final standard and RG,Lite,1440,1,3,before,3.064250,3.043250,24,24
+final standard and RG,Lite,1440,1,4,after,3.093417,3.064125,24,24
+final standard and RG,Lite,1440,1,5,before,3.066417,3.073500,24,24
+final standard and RG,Lite,1440,1,6,after,3.062313,3.098375,24,24
+final standard and RG,Full,1440,1,1,before,9.364771,9.603396,24,24
+final standard and RG,Full,1440,1,2,after,5.084479,9.391125,24,24
+final standard and RG,Full,1440,1,3,before,8.898021,8.957313,24,24
+final standard and RG,Full,1440,1,4,after,9.004979,9.044021,24,24
+final standard and RG,Full,1440,1,5,before,9.933354,9.436979,24,24
+final standard and RG,Full,1440,1,6,after,9.211583,11.522438,24,24
+final standard and RG,Lite RG,1080,1,1,before,1.846625,1.688812,24,24
+final standard and RG,Lite RG,1080,1,2,after,1.549958,1.588479,24,24
+final standard and RG,Lite RG,1080,1,3,before,1.549313,1.523354,24,24
+final standard and RG,Lite RG,1080,1,4,after,1.559208,1.523000,24,24
+final standard and RG,Lite RG,1080,1,5,before,1.559417,1.603187,24,24
+final standard and RG,Lite RG,1080,1,6,after,1.728625,1.672187,24,24
+final standard and RG,Full RG,1080,1,1,before,2.051208,1.887812,24,24
+final standard and RG,Full RG,1080,1,2,after,1.949083,1.887375,24,24
+final standard and RG,Full RG,1080,1,3,before,1.946604,1.886313,24,24
+final standard and RG,Full RG,1080,1,4,after,1.947146,1.884438,24,24
+final standard and RG,Full RG,1080,1,5,before,1.946250,1.885625,24,24
+final standard and RG,Full RG,1080,1,6,after,1.949563,1.887896,24,24
+final standard and RG,Lite,1080,1,1,before,1.823000,1.804250,24,24
+final standard and RG,Lite,1080,1,2,after,1.793604,1.793771,24,24
+final standard and RG,Lite,1080,1,3,before,1.792021,1.805375,24,24
+final standard and RG,Lite,1080,1,4,after,1.779354,1.806521,24,24
+final standard and RG,Lite,1080,1,5,before,1.776833,1.787938,24,24
+final standard and RG,Lite,1080,1,6,after,1.782708,1.785875,24,24
+final depth,Lite,1440,1,1,before,3.063354,3.046458,24,24
+final depth,Lite,1440,1,2,after,3.064500,3.405146,24,24
+final depth,Lite,1440,1,3,before,3.123917,3.034896,24,24
+final depth,Lite,1440,1,4,after,3.087146,4.040854,24,24
+final depth,Full,1440,1,1,before,4.866062,4.876854,24,24
+final depth,Full,1440,1,2,after,4.919542,5.064625,24,24
+final depth,Full,1440,1,3,before,5.021687,5.365125,24,24
+final depth,Full,1440,1,4,after,4.874854,5.056938,24,24
+final depth,Lite,1080,1,1,before,2.991250,2.463042,24,24
+final depth,Lite,1080,1,2,after,1.740042,3.072750,24,24
+final depth,Lite,1080,1,3,before,2.177146,2.009875,24,24
+final depth,Lite,1080,1,4,after,2.706333,3.675375,24,24
+final depth,Full,1080,1,1,before,3.657500,2.910958,24,24
+final depth,Full,1080,1,2,after,2.781604,2.759771,24,24
+final depth,Full,1080,1,3,before,4.033646,2.981958,24,24
+final depth,Full,1080,1,4,after,2.959167,4.071250,24,24
+final standard and RG,Lite RG,1440,2,1,before,2.460771,2.431333,24,24
+final standard and RG,Lite RG,1440,2,2,after,2.465000,3.571187,24,24
+final standard and RG,Lite RG,1440,2,3,before,3.683979,2.483208,24,24
+final standard and RG,Lite RG,1440,2,4,after,2.457188,2.420646,24,24
+final standard and RG,Lite,1440,2,1,before,3.802063,3.042375,24,24
+final standard and RG,Lite,1440,2,2,after,3.096854,3.043687,24,24
+final standard and RG,Lite,1440,2,3,before,3.438292,3.044125,24,24
+final standard and RG,Lite,1440,2,4,after,3.053646,3.309042,24,24
+final standard and RG,Full,1440,2,1,before,4.948854,4.851292,24,24
+final standard and RG,Full,1440,2,2,after,4.846562,4.965104,24,24
+final standard and RG,Full,1440,2,3,before,4.895229,4.823688,24,24
+final standard and RG,Full,1440,2,4,after,4.868104,4.960812,24,24
+final standard and RG,Lite RG,1080,2,1,before,3.216333,1.644604,24,24
+final standard and RG,Lite RG,1080,2,2,after,3.180458,3.422167,24,24
+final standard and RG,Lite RG,1080,2,3,before,3.113792,2.216604,24,24
+final standard and RG,Lite RG,1080,2,4,after,1.796292,3.115292,24,24
+final standard and RG,Lite,1080,2,1,before,3.566250,2.703708,24,24
+final standard and RG,Lite,1080,2,2,after,2.030667,2.741167,24,24
+final standard and RG,Lite,1080,2,3,before,3.651688,2.920208,24,24
+final standard and RG,Lite,1080,2,4,after,3.025146,3.717104,24,24
+final standard and RG,Full,1080,2,1,before,2.791875,2.774354,24,24
+final standard and RG,Full,1080,2,2,after,2.832542,3.983438,24,24
+final standard and RG,Full,1080,2,3,before,3.981188,2.983125,24,24
+final standard and RG,Full,1080,2,4,after,2.781437,3.775729,24,24
+final standard and RG,Lite RG,1440,3,1,before,3.338604,2.449062,24,24
+final standard and RG,Lite RG,1440,3,2,after,2.681521,3.750458,24,24
+final standard and RG,Lite RG,1440,3,3,before,4.453083,4.618250,24,24
+final standard and RG,Lite RG,1440,3,4,after,2.500146,4.308625,24,24
+final standard and RG,Lite RG,1440,3,5,before,2.507104,4.567208,24,24
+final standard and RG,Lite RG,1440,3,6,after,2.500042,6.531000,24,24
+final standard and RG,Lite RG,1440,3,7,before,4.758125,4.863958,24,24
+final standard and RG,Lite RG,1440,3,8,after,2.489500,3.049500,24,24
+final standard and RG,Lite RG,1080,3,1,before,2.864917,2.069604,24,24
+final standard and RG,Lite RG,1080,3,2,after,2.230771,3.156958,24,24
+final standard and RG,Lite RG,1080,3,3,before,2.772687,1.808333,24,24
+final standard and RG,Lite RG,1080,3,4,after,1.525833,1.508771,24,24
+final standard and RG,Lite RG,1080,3,5,before,3.195813,2.461979,24,24
+final standard and RG,Lite RG,1080,3,6,after,2.400146,3.120583,24,24
+final standard and RG,Lite RG,1080,3,7,before,3.914312,2.330458,24,24
+final standard and RG,Lite RG,1080,3,8,after,2.359667,3.847042,24,24

@@ -654,10 +654,22 @@ void tier_downshift(GPU &gpu, bool lite) {
 int main(int argc, char **argv) {
     @autoreleasepool { try {
         require(argc == 2 || (argc == 3 && !std::strcmp(argv[2], "mtl4")), "usage: fsr41x_reduced_grid_gpu_test ROOT [mtl4]");
+        // Compare neural backends with the same PRE. The M5 tensor projection
+        // changes rounding before the network, so use a separate runtime for
+        // byte parity and restore the requested tuning for the functional tests.
+        @autoreleasepool {
+            const char *setting = std::getenv("FSR4_MPP_OPTIMIZE");
+            const bool configured = setting != nullptr;
+            const std::string saved = configured ? setting : "";
+            setenv("FSR4_MPP_OPTIMIZE", "0", 1);
+            GPU exact(argv[1], argc == 3);
+            for (bool lite : {true, false}) backend_parity(exact, lite);
+            if (configured) setenv("FSR4_MPP_OPTIMIZE", saved.c_str(), 1);
+            else unsetenv("FSR4_MPP_OPTIMIZE");
+        }
         GPU gpu(argv[1], argc == 3);
         for (bool lite : {true, false}) { @autoreleasepool {
             std::printf("%s / %s RG on %s\n", argc == 3 ? "Metal 4" : "classic", lite ? "Lite" : "Full", gpu.device.name.UTF8String);
-            backend_parity(gpu, lite);
             cadence_and_quality(gpu, lite);
             color_tiles(gpu, lite);
             history_sampling(gpu, lite);

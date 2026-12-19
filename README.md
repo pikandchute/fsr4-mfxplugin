@@ -144,6 +144,8 @@ Full Exact Fast, Lite and their Reduced Grid paths build [PR #46](https://github
 
 The M5 path uses wide tensor PRE, specialized Lite RG PRE and wide POST for standard models. It requires linear color, manual exposure, reversed depth and non-jittered render-resolution motion vectors. The runtime checks hardware, tensor layout and frame geometry. Portable kernels remain available. RG defaults to FP16 history, nine history taps and no frame skipping. Explicit lower-VRAM settings still select 10-bit history.
 
+Full RG skips unused reprojection and shares an 18×18 depth tile when the render and network grids match. Both RG models compute inline color bounds in half precision. Standard Lite and 1080-tier Full can read eligible Depth32Float inputs directly. For Lite with auto-exposure, the build also includes inline color conversion for Quality and Native AA. See the [paired M5 measurements](docs/benchmarks/m5-pr46-retests.md).
+
 Use `--stock-shaders` with either shader compiler in a separate build directory to measure the portable PRE and original POST on the same MPP network. Tensor accumulation and filter rounding can change pixels and temporal history.
 
 ## 07 / Tests

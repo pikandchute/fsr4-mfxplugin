@@ -3,6 +3,8 @@
 import hashlib
 import json
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -20,8 +22,8 @@ def eligible(key):
 
 def stages(key):
     if key.startswith("fsr411_"):
-        return ["pre", "post_wide"]
-    names = ["pre_tile", "pre_tile_inline", "post_wide"]
+        return ["pre", "post_wide"] + (["pre_rg", "pre_depth"] if key.startswith("fsr411_1080_") else [])
+    names = ["pre_tile", "pre_tile_inline", "post_wide", "pre_depth"]
     if key.startswith("fsr412_1080_"):
         names.append("pre_rg")
     return names
@@ -40,6 +42,37 @@ def ready(directory, manifest):
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry.get(field + "_sha256"):
                 return False
     return True
+
+
+def specialize_pre(wide, kernels, lite, *, direct_depth=False):
+    from bench.wide_pre import full_rg_projection
+
+    base = "pre_tile_inline" if lite else "pre"
+    name = "pre_depth" if direct_depth else "pre_rg"
+    entry = kernels[base].copy()
+    src = wide / (name + ".metal")
+    text = (wide / (base + ".metal")).read_text()
+    if direct_depth:
+        if text.count("texture2d<float> r_depth") != 1:
+            raise ValueError("Unexpected PRE depth binding")
+        text = text.replace("texture2d<float> r_depth", "depth2d<float, access::read> r_depth")
+        text, count = re.subn(r"(r_depth\.read\(.*?\))\.x\b", r"\1", text)
+        if count != (1 if lite else 10):
+            raise ValueError("Unexpected PRE depth reads")
+    else:
+        text = full_rg_projection(text)
+    src.write_text(text)
+    air, lib = src.with_suffix(".air"), src.with_suffix(".metallib")
+    subprocess.run(["xcrun", "metal", "-std=metal4.0", "-O3", *entry.get("metal_math_flags", []),
+                    "-Wno-unused-variable", "-c", src, "-o", air], check=True)
+    subprocess.run(["xcrun", "metallib", air, "-o", lib], check=True)
+    if direct_depth:
+        entry["stage" if lite else "name"] = name
+    else:
+        entry.update(name=name, textures=[t for t in entry["textures"] if t[1] != "rw_reprojected_color"])
+    entry.update(library=lib.name, source_sha256=hashlib.sha256(src.read_bytes()).hexdigest(),
+                 library_sha256=hashlib.sha256(lib.read_bytes()).hexdigest())
+    kernels[name] = entry
 
 
 def generate(directory, manifest, initializer):
@@ -62,9 +95,13 @@ def generate(directory, manifest, initializer):
             inputs = ["pre.metal", "post_mpp.metal", manifest["kernels"]["post_mpp"]["literal_tables"]]
         for name in inputs:
             (base / name).write_bytes((directory / name).read_bytes())
-        stage_cache(base, pre, initializer, wide=True, rg="pre_rg" in names)
+        stage_cache(base, pre, initializer, wide=True, rg="pre_tile" in names and "pre_rg" in names)
         stage(pre, wide)
         kernels = json.loads((wide / "bindings.json").read_text())["kernels"]
+        if "pre_rg" in names and "pre_tile" not in names:
+            specialize_pre(wide, kernels, False)
+        if "pre_depth" in names:
+            specialize_pre(wide, kernels, "pre_tile" in names, direct_depth=True)
         out = directory / "m5"
         out.mkdir(exist_ok=True)
         files = {name + ".metal" for name in names}

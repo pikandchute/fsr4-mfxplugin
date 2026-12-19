@@ -11,7 +11,7 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
                        const char *family,const std::string &wgError,Kernel &k,std::string &error,
                        bool descriptorPso=true) {
     k.preTensorProjection=[entry[@"experimental_pre_tensor_projection"] boolValue];
-    if (k.preTensorProjection && (!supportsApple10_ || (stage!="pre" && stage!="pre_tile" && stage!="pre_tile_inline" && stage!="pre_rg"))) {
+    if (k.preTensorProjection && (!supportsApple10_ || (stage!="pre" && stage!="pre_tile" && stage!="pre_tile_inline" && stage!="pre_rg" && stage!="pre_depth"))) {
         error="Experimental tensor PRE requires Apple GPU family 10 and a PRE kernel";return false;
     }
     NSError *e=nil;
@@ -124,7 +124,12 @@ void load_m5_quality(Session &s, const std::string &key, NSDictionary *entries) 
         return true;
     };
     if (s.modelLite ? (load("pre_tile") && load("pre_tile_inline") && (s.tier != 1080 || load("pre_rg")))
-                    : load("pre")) return;
+                    : load("pre")) {
+        // Keep older wide caches valid when a specialization is absent.
+        if (!s.modelLite && s.tier == 1080) load("pre_rg");
+        load("pre_depth");
+        return;
+    }
     for (auto name : {"pre", "pre_tile", "pre_tile_inline", "pre_rg", "post_wide"})
         s.kernels.erase(name);
 }

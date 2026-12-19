@@ -46,9 +46,17 @@ class M5QualityTests(unittest.TestCase):
 
                     cache, default = compile_cache()
                     names = {"pre_tile", "pre_tile_inline"} if lite else {"pre"}
-                    if lite and tier == 1080:
+                    if lite or tier == 1080:
+                        names.add("pre_depth")
+                    if tier == 1080:
                         names.add("pre_rg")
                     self.assertEqual(set(default["m5_kernels"]), names | {"post_wide"})
+                    if "pre_depth" in names:
+                        self.assertIn("depth2d<float, access::read> r_depth", (cache / "m5/pre_depth.metal").read_text())
+                    if tier == 1080 and not lite:
+                        rg = (cache / "m5/pre_rg.metal").read_text()
+                        self.assertIn("float, 324> Fsr411PreDepthTile", rg)
+                        self.assertNotIn("rw_reprojected_color", rg)
                     for stage in names:
                         self.assertTrue(default["m5_kernels"][stage]["experimental_pre_tensor_projection"])
                     self.assertTrue(m5_quality.ready(cache, default))

@@ -17,7 +17,7 @@ from fsr411 import m5_quality
 from fsr412.optimization import (REVISION, POST_TILE_SIDE, inline_tile_color, input_color_cache, color_cache_source, pixelization_fix,
                                  ct2d_float_dot, post_color_tile, post_exposure, pre_quad_routing)
 from fsr412.model_data import initializer_for, patch_post_tail, load_lossy_initializer, patch_post_biases_by_tap
-from fsr412.pre_opt import pre_exposure, register_pre_tile
+from fsr412.pre_opt import pre_exposure, register_pre_tile, pre_tile, sample_integer_history
 from fsr412.new_look import REVISION as NEW_LOOK_REVISION
 from common.hlsl_parse import balanced_end, argument_list
 
@@ -217,14 +217,23 @@ def reflect_bindings(src: str, entry: str):
     return bufs, tex, sam
 
 
-def register_inline_tiles(kernels, out):
+def register_inline_tiles(kernels, out, *, native_aa=False):
     prepare = (out / "prepare_color.metal").read_text()
     for stage in ("pre", "post"):
         tile = stage + "_tile"
         info = kernels[tile]
-        name = tile + "_inline"
+        name = stage + "_native" if native_aa else tile + "_inline"
         source = out / (name + ".metal")
-        text = inline_tile_color((out / (tile + ".metal")).read_text(), prepare, stage)
+        if native_aa:
+            raw = (out / (stage + ".metal")).read_text()
+            if stage == "pre":
+                tiled = sample_integer_history(pre_tile(raw, side=20))
+            else:
+                tiled = post_color_tile(raw, side=38)
+            info = dict(info, tile_side=20 if stage == "pre" else 38)
+        else:
+            tiled = (out / (tile + ".metal")).read_text()
+        text = inline_tile_color(tiled, prepare, stage)
         source.write_text(text)
         air = source.with_suffix(".air")
         lib = source.with_suffix(".metallib")
@@ -293,6 +302,8 @@ def main():
                  *[source_for(row) for row in selected.values()],
                  *[support_dir/support_manifest["kernels"][s]["library"] for s in ("ae","ae_finalize","rcas")]]:
         digest.update(path.read_bytes())
+    if a.auto_exposure and a.stock_shaders:
+        digest.update(b"stock-ae")
     digest.update(run(["xcrun","metal","--version"]))
     fingerprint=digest.hexdigest()
     manifest_path=out/"bindings.json"
@@ -381,8 +392,12 @@ def main():
             if stage in kernels:
                 register_pre_tile(kernels, out, stage, run,
                                   integer_history=stage == "pre" and not a.lossy and not a.ultra_performance)
-        if a.res <= 2160 and not (a.lossy or a.ultra_performance or a.auto_exposure):
-            register_inline_tiles(kernels, out)
+        if a.res <= 2160 and not (a.lossy or a.ultra_performance):
+            if not a.auto_exposure:
+                register_inline_tiles(kernels, out)
+            elif a.depth_inverted and a.low_res_mv and not (a.jittered_mv or a.pixelization_fix or a.stock_shaders):
+                register_inline_tiles(kernels, out)
+                register_inline_tiles(kernels, out, native_aa=True)
         base=out/"prepare_color"
         run(["xcrun","metal","-std=macos-metal2.3","-O3","-c",base.with_suffix(".metal"),"-o",base.with_suffix(".air")])
         run(["xcrun","metallib",base.with_suffix(".air"),"-o",base.with_suffix(".metallib")])

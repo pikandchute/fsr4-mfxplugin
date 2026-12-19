@@ -199,3 +199,40 @@ def rg_projection(source, prepare):
             break;
         }
         const uint4 fsr412AcrossX =''')
+
+
+def full_rg_projection(source):
+    """Equal render and network grids need a single depth texel of halo."""
+    if '15392u' not in source or 'projectWide(' not in source:
+        raise ValueError('Expected 1080-tier wide Full PRE')
+    binding = 'texture2d<float, access::write> rw_reprojected_color [[texture(7)]], '
+    if source.count(binding) != 1 or source.count('rw_reprojected_color') != 2:
+        raise ValueError('Unexpected Full reprojection binding')
+    source = source.replace(binding, '')
+    source = re.sub(r'^ +rw_reprojected_color\.write\(.*?\);\n', '', source, flags=re.M)
+    if 'rw_reprojected_color' in source:
+        raise ValueError('Unexpected Full reprojection store')
+    # All lanes, including out-of-frame lanes, must reach this barrier before
+    # the bounds exit. Preserve the depth selector and its tie-breaking order.
+    start = source.index('        bool _189;')
+    end = source.index('            threadgroup_barrier', start)
+    if 'int2 _199' not in source[start:end] or 'uint2 _180 = gl_WorkGroupID.xy' not in source[:start]:
+        raise ValueError('Unexpected Full depth origin')
+    source = source[:start] + """        constexpr bool _194 = true;
+        int2 _199 = int2(_180) - 1;
+        if (_194) {
+            for (uint i = gl_LocalInvocationID.x; i < 324u; i += 256u) {
+                uint2 p = uint2(_199 + int2(i % 18u, i / 18u));
+                Fsr411PreDepthTile[i] = all(p < uint2(MLSR_Optimized_Constants.width_lr,
+                    MLSR_Optimized_Constants.height_lr)) ? r_depth.read(p).x : 0.0f;
+            }
+""" + source[end:]
+    if source.count('float, 256> Fsr411PreDepthTile') != 1:
+        raise ValueError('Unexpected Full depth tile')
+    source = source.replace('float, 256> Fsr411PreDepthTile', 'float, 324> Fsr411PreDepthTile')
+    start = source.index('        int2 _734;')
+    end = source.index('        else', start)
+    taps = source[start:end]
+    if taps.count('.y * 16u') != 9:
+        raise ValueError('Expected nine Full tiled depth taps')
+    return source[:start] + taps.replace('.y * 16u', '.y * 18u') + source[end:]

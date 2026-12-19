@@ -531,6 +531,9 @@ kernel void fsr41x_rg_final(
     float3 filtSum = 0.0f;
     float filtNorm = 0.0f;
     float3 curSum = 0.0f;
+    // Inline taps are already rounded to half. Keep both weighted sums in float.
+    half3 inlineMin = half3(INFINITY);
+    half3 inlineMax = half3(-INFINITY);
     float3 boxMin = INFINITY;
     float3 boxMax = -INFINITY;
     float3 smpMid = 0.0f;
@@ -550,8 +553,13 @@ kernel void fsr41x_rg_final(
                 int2 offset = source - tileOrigin;
                 color = tiled ? colorTile[offset.y][offset.x] : loadColor(r_color, uint2(source), gain);
             }
-            boxMin = min(boxMin, color);
-            boxMax = max(boxMax, color);
+            if (kInlineResolve) {
+                inlineMin = min(inlineMin, half3(color));
+                inlineMax = max(inlineMax, half3(color));
+            } else {
+                boxMin = min(boxMin, color);
+                boxMax = max(boxMax, color);
+            }
             if (kSkipParticleRule) {
                 if (y == 1 && x == 1) smpMid = color;
                 else if (y == 1) smpRow = max(smpRow, color);
@@ -564,6 +572,10 @@ kernel void fsr41x_rg_final(
             filtNorm += weight;
             curSum += (wx[x] * wy[y]) * color;
         }
+    }
+    if (kInlineResolve) {
+        boxMin = float3(inlineMin);
+        boxMax = float3(inlineMax);
     }
     float3 smpUp = kSkipParticleRule ? min(smpMid, min(smpRow, smpCol)) : float3(0.0f);
     // Extremely large jitter / scale can put every weighted tap outside or underflow it.

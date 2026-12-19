@@ -527,6 +527,11 @@ public:
             !options.reducedGrid.frameSkip && !options.reducedGrid.useColorTile &&
             options.reducedGrid.gridDiv == 0 && p.rw * 3u <= p.uw * 2u && p.rw * 3u + 3u >= p.uw * 2u &&
             p.rh * 3u <= p.uh * 2u && p.rh * 3u + 3u >= p.uh * 2u;
+        // Full RG uses the 18x18 halo only on a 1:1 render/network grid.
+        // Both RG paths bypass POST, the sole consumer of reprojected color.
+        const bool fullRgPre = inlineResolve && !options.modelLite && rgGeom.active &&
+            session->kernels.count("pre_rg") && p.rw == rgGeom.iw && p.rh == rgGeom.ih &&
+            p.lowResMV && p.depthReversed && !p.jitteredMV && options.colorspace == 0;
         const bool rcas = options.rcas && options.sharpness > 0;
         const bool rcasFromHistory = rcas && !rgGeom.active && session->kernels.count("post_rcas_history") &&
             session->kernels.count("rcas_history");
@@ -541,13 +546,21 @@ public:
         bool rgZeroTargets = false;
         // Decide once per frame. Either untiled stage and the linear RG
         // resolve can still need the shared prepared-color texture.
-        const bool inlineColor = supportsApple10_ && options.modelLite && !rgGeom.active &&
-            options.profile == Profile::Int8Lite && !options.ultraPerformance && !p.autoExposure &&
-            session->preparedColor && session->kernels.count("pre_tile_inline") &&
+        const bool liteInlineEligible = supportsApple10_ && options.modelLite && !rgGeom.active &&
+            options.profile == Profile::Int8Lite && !options.ultraPerformance && session->preparedColor;
+        const bool nativeInline = liteInlineEligible && p.autoExposure && preTileEnabled_ &&
+            p.rw == p.alignedUW && p.rh == p.alignedUH && std::abs(p.jitter[0]) <= 1.f &&
+            std::abs(p.jitter[1]) <= 1.f && session->kernels.count("pre_native") &&
+            session->kernels.count("post_native") && enabled_by_default("FSR4_LITE_POST_TILE");
+        const bool inlineColor = nativeInline || (liteInlineEligible && session->kernels.count("pre_tile_inline") &&
             session->kernels.count("post_tile_inline") && lite_pre_tile_fits(*session, p) &&
-            lite_post_tile_fits(*session, p);
+            lite_post_tile_fits(*session, p));
+        // Only the complete, unmodified depth plane can be read directly.
+        const bool directDepth = !rgGeom.active && !options.snapshot && !p.autoExposure &&
+            frame.depth.pixelFormat == MTLPixelFormatDepth32Float && !(p.copyMask & FSR4_INPUT_COPY_DEPTH) &&
+            session->kernels.count("pre_depth") && (!options.modelLite || inlineColor);
         const bool prepareColor = session->preparedColor && !inlineColor && !rgPre;
-        if (!ensure_targets(view, *session, p, frame, options, prepareColor, rgGeom, rgPre, rgZeroTargets,
+        if (!ensure_targets(view, *session, p, frame, options, prepareColor, rgGeom, rgPre || fullRgPre, directDepth, rgZeroTargets,
                             metal4Buffer, copyOutput, rcasFromHistory, error)) return fail(error);
         if (options.snapshot && !prepare_snapshot(*options.snapshot, frame, p, error)) return fail(error);
         FrameSlot *slot = acquire_slot(view, error);
@@ -684,7 +697,7 @@ public:
                 copy(enc, m4, *slot, "copyColor", frame.color, view.colorCopy, p.colorRegion, 0, 0, 8448, false, false);
                 b.color = view.colorCopy;
             }
-            if ((p.copyMask & FSR4_INPUT_COPY_DEPTH) || depth_format(frame.depth.pixelFormat)) {
+            if (!directDepth && ((p.copyMask & FSR4_INPUT_COPY_DEPTH) || depth_format(frame.depth.pixelFormat))) {
                 copy(enc, m4, *slot, "copyDepth", frame.depth, view.depthCopy, p.depthRegion, 0, 0, 8704, depth_format(frame.depth.pixelFormat), false);
                 b.depth = view.depthCopy;
             }
@@ -800,11 +813,12 @@ public:
                     // kernels (with optional tiled colour taps) while partial
                     // tiled mode stays on the unified POST.
                     std::string stage = name;
-                    if (inlineColor && (name == "pre" || name == "post")) {
-                        stage += "_tile_inline";
+                    if (name == "pre" && directDepth) stage = "pre_depth";
+                    else if (inlineColor && (name == "pre" || name == "post")) {
+                        stage += nativeInline ? "_native" : "_tile_inline";
                     } else if (name == "pre") {
                         if (skip && session->kernels.count("pre_reuse")) stage = "pre_reuse";
-                        if (rgPre) stage = "pre_rg";
+                        if (rgPre || fullRgPre) stage = "pre_rg";
                         else if (lite_pre_tile_fits(*session, pNet) && session->kernels.count(stage + "_tile")) stage += "_tile";
                     } else if (name == "post") {
                         if (session->kernels.count("post_mpp")) stage = "post_mpp";
@@ -1159,7 +1173,7 @@ private:
         return target != nil;
     }
     bool ensure_targets(View &v, const Session &s, const Fsr4InputPrepared &p, const Frame &f, const Options &o, bool prepareColor,
-                        const fsr41x_rg::Geometry &rg, bool rgPre, bool &rgZeroTargets, bool metal4, bool copyOutput, bool rcasFromHistory, std::string &error) {
+                        const fsr41x_rg::Geometry &rg, bool rgPre, bool directDepth, bool &rgZeroTargets, bool metal4, bool copyOutput, bool rcasFromHistory, std::string &error) {
         // Only transient targets use explicit Metal 4 ordering. Classic
         // can span encoders (profiling) and depends on automatic tracking.
         // Recreate temporaries on a switch back, preserving temporal state.
@@ -1255,7 +1269,7 @@ private:
         // Float32 canonical copies preserve the values returned by the source
         // texture, including sRGB decode and packed R11G11B10 input precision.
         if (p.copyMask & FSR4_INPUT_COPY_COLOR) ok &= fit(v.colorCopy,MTLPixelFormatRGBA32Float,p.rw,p.rh,metal4);
-        if ((p.copyMask & FSR4_INPUT_COPY_DEPTH) || depth_format(f.depth.pixelFormat)) ok &= fit(v.depthCopy,MTLPixelFormatR32Float,p.rw,p.rh,metal4);
+        if (!directDepth && ((p.copyMask & FSR4_INPUT_COPY_DEPTH) || depth_format(f.depth.pixelFormat))) ok &= fit(v.depthCopy,MTLPixelFormatR32Float,p.rw,p.rh,metal4);
         if (p.copyMask & FSR4_INPUT_COPY_MOTION) ok &= fit(v.motionCopy,MTLPixelFormatRG32Float,p.mvW,p.mvH,metal4);
         if (copyOutput) ok &= fit(v.outputCopy,MTLPixelFormatRGBA32Float,p.uw,p.uh,metal4);
         if (rg.active || rcasFromHistory) v.rcasTemp = nil;
@@ -2074,8 +2088,8 @@ private:
         else if(name=="InitializerBuffer" || name=="t18_initializer") kind=KernelBufferBinding::Initializer;
         else if(name=="MLSR_Optimized_Constants") {
             const bool frameStage =
-                stage=="pre" || stage=="pre_rg" || stage=="pre_tile_inline" || stage=="pre_tile" || stage=="pre_reuse" || stage=="pre_reuse_tile" || stage=="prepare_color" ||
-                stage=="post" || stage=="post_direct" || stage=="post_rcas_history" || stage=="post_mpp" || stage=="post_dense" || stage=="post_wide" || stage=="post_tile" || stage=="post_tile_inline" ||
+                stage=="pre" || stage=="pre_rg" || stage=="pre_native" || stage=="pre_depth" || stage=="pre_tile_inline" || stage=="pre_tile" || stage=="pre_reuse" || stage=="pre_reuse_tile" || stage=="prepare_color" ||
+                stage=="post" || stage=="post_direct" || stage=="post_rcas_history" || stage=="post_mpp" || stage=="post_dense" || stage=="post_wide" || stage=="post_tile" || stage=="post_tile_inline" || stage=="post_native" ||
                 stage=="post_full" || stage=="post_full_tile" ||
                 stage=="post_reuse" || stage=="post_reuse_tile";
             kind=frameStage?KernelBufferBinding::FrameConstants:KernelBufferBinding::TensorConstants;
@@ -2155,8 +2169,8 @@ private:
     void dispatch(id __strong &enc,bool m4,FrameSlot &slot,const Session &s,const std::string &name,MTLSize groups,const Bindings &b,bool publish=true) {
         if(slot.stageProfiler) {
             const std::string profiled =
-                (name=="pre_rg" || name=="pre_tile" || name=="pre_tile_inline" || name=="pre_reuse" || name=="pre_reuse_tile") ? "pre" :
-                (name=="post_wide" || name=="post_tile" || name=="post_tile_inline" || name=="post_full" || name=="post_full_tile" ||
+                (name=="pre_rg" || name=="pre_native" || name=="pre_depth" || name=="pre_tile" || name=="pre_tile_inline" || name=="pre_reuse" || name=="pre_reuse_tile") ? "pre" :
+                (name=="post_wide" || name=="post_tile" || name=="post_tile_inline" || name=="post_native" || name=="post_full" || name=="post_full_tile" ||
                  name=="post_reuse" || name=="post_reuse_tile") ? "post" : name;
             slot.stageProfiler->begin_stage(enc, profiled);
         }

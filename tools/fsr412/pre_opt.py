@@ -52,8 +52,8 @@ def pre_exposure(text, skip_roundtrip):
             f"(fsr412Unchanged ? {history[1]} : {slow})" + text[end:])
 
 
-def pre_tile(text):
-    """One texel per lane, no divergent barriers, and no per-tap bounds tests.
+def pre_tile(text, *, side=PRE_TILE_SIDE):
+    """Load one texel per lane (two for some Native AA lanes) before the barrier.
 
     With T the output group origin, v the render/output ratio, start the tile
     at floor(T*v)-2. Relative to floor(T*v), the four color taps are
@@ -70,11 +70,20 @@ def pre_tile(text):
     header = re.search(r"^kernel void [^\n]*\bgl_LocalInvocationID \[\[thread_position_in_threadgroup\]\][^\n]*\)\n\{\n", text, re.M)
     if not header or "gl_WorkGroupID.x * 16u, gl_WorkGroupID.y * 16u" not in text:
         raise ValueError("Lite PRE group layout changed")
-    side = PRE_TILE_SIDE
-    fill = f"""    threadgroup packed_float3 fsr412ColorTile[{side * side}];
-    const uint fsr412LaneIndex = gl_LocalInvocationID.x;
-    const int2 fsr412Origin = int2(floor(float2(gl_WorkGroupID.xy * 16u) * {_FRAME}.inv_scale)) - 2;
-    const int2 fsr412Coord = fsr412Origin + int2(fsr412LaneIndex % {side}u, fsr412LaneIndex / {side}u);
+    if side not in (PRE_TILE_SIDE, 20):
+        raise ValueError("Unsupported PRE tile side")
+    native = side == 20
+    if native and "texture2d<float> r_depth" not in text:
+        raise ValueError("Native AA requires the tiled depth path")
+    depth = f"    threadgroup float fsr412DepthTile[{side * side}];\n"
+    origin = f"    const int2 fsr412Origin = int2(floor(float2(gl_WorkGroupID.xy * 16u) * {_FRAME}.inv_scale)) - 2;\n"
+    fill = f"    threadgroup packed_float3 fsr412ColorTile[{side * side}];\n"
+    if native:
+        fill += depth + origin
+        fill += "    for (uint fsr412LaneIndex = gl_LocalInvocationID.x; fsr412LaneIndex < 400u; fsr412LaneIndex += 256u) {\n"
+    else:
+        fill += "    const uint fsr412LaneIndex = gl_LocalInvocationID.x;\n" + origin
+    fill += f"""    const int2 fsr412Coord = fsr412Origin + int2(fsr412LaneIndex % {side}u, fsr412LaneIndex / {side}u);
     const int2 fsr412Max = int2({_FRAME}.width_lr, {_FRAME}.height_lr) - 1;
     fsr412ColorTile[fsr412LaneIndex] = r_prepared_color.read(uint2(clamp(fsr412Coord, int2(0), fsr412Max)), 0u).xyz;
 """
@@ -82,9 +91,9 @@ def pre_tile(text):
         reads = _DEPTH.findall(text)
         if len(set(reads)) != 9:
             raise ValueError("Lite PRE depth dilation changed")
-        fill += f"""    threadgroup float fsr412DepthTile[{side * side}];
-    fsr412DepthTile[fsr412LaneIndex] = r_depth.read(uint2(fsr412Coord), 0u).x;
-"""
+        if not native:
+            fill += depth
+        fill += "    fsr412DepthTile[fsr412LaneIndex] = r_depth.read(uint2(fsr412Coord), 0u).x;\n"
         center_depth = re.search(
             r"^( +)int2 (_\d+) = int2\(rint\((_\d+) \+ (_\d+)\)\);\n",
             text,
@@ -120,6 +129,8 @@ def pre_tile(text):
         if nbr_count != 8:
             raise ValueError(f"Lite PRE depth neighbor rint count changed: {nbr_count}")
         text = _DEPTH.sub(lambda tap: f"float4(fsr412DepthTile[fsr412PreIndex({tap[1]}, fsr412Origin)])", text)
+    if native:
+        fill += "    }\n"
     fill += "    threadgroup_barrier(mem_flags::mem_threadgroup);\n"
     text = _COLOR.sub(lambda tap: f"fsr412_pre_read(fsr412ColorTile, fsr412PreIndex(int2({tap[1]}, {tap[2]}), fsr412Origin))", text)
     helper = ("static inline uint fsr412PreIndex(int2 coord, int2 origin) {\n"
