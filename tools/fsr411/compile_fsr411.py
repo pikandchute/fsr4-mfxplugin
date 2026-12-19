@@ -516,9 +516,14 @@ def build(args) -> dict:
         save_manifest()
     complete = all(stage["name"] in kernels for stage in stages)
     if wide and complete:
-        if tier == 1080 and ("pre_rg_simd" not in kernels or
-                             not (output / kernels["pre_rg_simd"]["library"]).is_file()):
-            simd_rg.generate(output, kernels)
+        variants = ["pre_depth_simd"]
+        if tier == 1080:
+            variants.extend(["pre_rg_simd", "pre_rg_depth_simd"])
+        if any(name not in kernels or not (output / kernels[name]["library"]).is_file() for name in variants):
+            simd_rg.generate_depth(output, kernels, lite=False, reduced=False)
+            if tier == 1080:
+                simd_rg.generate(output, kernels)
+                simd_rg.generate_depth(output, kernels, lite=False, reduced=True)
             save_manifest(previous.get("m5_kernels"))
         manifest = json.loads(manifest_path.read_text())
         if not m5_quality.ready(output, manifest):

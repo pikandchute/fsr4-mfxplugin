@@ -40,8 +40,8 @@ class M5QualityTests(unittest.TestCase):
                         return directory, json.loads((directory / "bindings.json").read_text())
 
                     cache, default = compile_cache()
-                    depth_variants = ["pre_depth_simd"] if lite else []
-                    if lite and tier == 1080:
+                    depth_variants = ["pre_depth_simd"]
+                    if tier == 1080:
                         depth_variants.append("pre_rg_depth_simd")
                     for variant in depth_variants:
                         entry = default["kernels"][variant]
