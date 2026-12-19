@@ -85,6 +85,17 @@ static_assert(sizeof(RgWarpConstants) == 48, "warp ABI");
 
 constexpr sampler linClamp(coord::normalized, address::clamp_to_edge, filter::linear);
 
+// Input colour guard, applied to raw texture reads only. IEEE bit patterns of
+// [+0, 65000] are the unsigned range [0, 0x477de800]: negative, NaN and
+// infinite channels become 0, finite channels above 65000 clamp. The integer
+// compare stays intact under MTLMathModeFast, where max/clamp are undefined
+// for NaN. Valid values pass bit for bit.
+static float3 sanitizeColor(float3 color) {
+    uint3 bits = as_type<uint3>(color);
+    float3 invalid = select(float3(0.0f), float3(65000.0f), bits < 0x7f800000u);
+    return select(invalid, color, bits <= 0x477de800u);
+}
+
 static float3 tm(float3 color, float gain) {
     return max(log2(max(color * gain, 0.0f) + 1.0f) * 0.08137547969818115234375f, 0.0f);
 }
@@ -125,7 +136,7 @@ kernel void fsr41x_rg_prepare_color(
     if (any(gid >= uint2(c.renderWidth, c.renderHeight))) return;
     float exposure = loadExposure(c.autoExposure != 0, r_input_exposure, r_auto_exposure);
     float gain = (exposure / c.preExposure) * 150.0f;
-    float3 color = tm(r_input_color.read(gid).rgb, gain);
+    float3 color = tm(sanitizeColor(r_input_color.read(gid).rgb), gain);
     // Only the pre-tonemapped final variant uses this RGBA16F cache.
     rw_prepared_color.write(float4(color, 1.0f), gid);
 }
@@ -384,7 +395,7 @@ static float2 jitteredPosition(uint2 pixel, float2 scale, float2 jitter) {
 }
 
 static float3 loadColor(texture2d<float, access::read> color, uint2 pos, float gain) {
-    float3 sample = color.read(pos).rgb;
+    float3 sample = sanitizeColor(color.read(pos).rgb);
     return (kNonLinear || kUsePreTonemapped) ? sample : tm(sample, gain);
 }
 
@@ -432,7 +443,7 @@ kernel void fsr41x_rg_final(
         // All 64 lanes participate, including the padded output edges.
         tileOrigin = int2(rint(jitteredPosition(gid - lid, scale, c.jitter))) - 1;
         int2 src = clamp(tileOrigin + int2(lid), int2(0), renderMax);
-        inlineTile[lid.y][lid.x] = half3(tm(r_color.read(uint2(src)).xyz, gain));
+        inlineTile[lid.y][lid.x] = half3(tm(sanitizeColor(r_color.read(uint2(src)).xyz), gain));
         threadgroup_barrier(mem_flags::mem_threadgroup);
     } else if (kUseColorTile && all(groupSize == 16u)) {
         uint2 first = min(gid - lid, size - 1u);

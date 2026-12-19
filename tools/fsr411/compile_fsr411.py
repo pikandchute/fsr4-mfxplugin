@@ -23,7 +23,7 @@ if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
 from fsr402.compile_variant import build_shadow_tree, parse_signature, patch_spv, wgsize
-from fsr411 import m5_quality
+from fsr411 import input_sanitize, m5_quality
 from fsr411.portability import apply_portability_fixes
 from fsr411.fsr411_msl import buffer_integer_constants
 from fsr411.lossy import apply_hlsl_lossy
@@ -175,6 +175,7 @@ def input_hash(root: Path, options: dict) -> str:
     paths.append(root / "tools/fsr411/temporal_quality.py")
     paths.append(root / "tools/fsr411/pre_optimization.py")
     paths.append(root / "tools/fsr411/post_mpp.py")
+    paths.append(root / "tools/fsr411/input_sanitize.py")
     for directory in ("third_party/fsr411/shaders", "third_party/fsr411/ultraperformance", "third_party/fsr4/dx12",
                       "third_party/fsr4/include/gpu", "third_party/fsr4/api/internal/gpu"):
         paths.extend(p for p in (root / directory).rglob("*") if p.is_file())
@@ -236,6 +237,7 @@ def build(args) -> dict:
            + (f"_tq{temporal_quality}" if temporal_quality else ""))
     output = builddir / key
     output.mkdir(parents=True, exist_ok=True)
+    options["input_sanitize"] = input_sanitize.REVISION
     shared_digest = input_hash(root, {})
     wide = m5_quality.eligible(key) and not getattr(args, "stock_shaders", False)
     if wide:
@@ -473,6 +475,7 @@ def build(args) -> dict:
         elif tables_path.exists():
             tables_path.unlink()
         # Main is shared by all padding shaders, so each has its own library.
+        msl = input_sanitize.sanitize_msl(msl)
         metal.write_text(msl)
         # Apple's current driver also crashes optimizing the large FNB scalar
         # control flow, independently of constant propagation. These kernels

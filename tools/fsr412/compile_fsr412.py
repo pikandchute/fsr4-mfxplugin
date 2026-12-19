@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse, fcntl, hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fsr411 import m5_quality
+from fsr411 import input_sanitize, m5_quality
 from fsr412.optimization import (REVISION, POST_TILE_SIDE, inline_tile_color, input_color_cache, color_cache_source, pixelization_fix,
                                  ct2d_float_dot, post_color_tile, post_exposure, pre_quad_routing)
 from fsr412.model_data import initializer_for, patch_post_tail, load_lossy_initializer, patch_post_biases_by_tap
@@ -70,6 +70,8 @@ def support_bundle(root, builddir, colorspace, auto_exposure):
     for path in sorted(builddir.glob("fsr411_1080_*/bindings.json")):
         try:
             manifest = json.loads(path.read_text())
+            if manifest.get("input_sanitize") != input_sanitize.REVISION:
+                continue
             if manifest.get("colorspace") != colorspace or manifest.get("auto_exposure") != auto_exposure or manifest.get("auto_exposure_dispatches") != 2:
                 continue
             if all(name in manifest["kernels"] and (path.parent / manifest["kernels"][name]["library"]).is_file() for name in names):
@@ -174,7 +176,7 @@ def compile_metal(src: Path, out: Path, entry: str, external: bool = False, tier
     if prepared and stage in ("pre", "pre_reuse", "post", "post_full", "post_reuse"):
         text, formula = input_color_cache(text, 9 if is_post else 4)
         if stage == "pre":
-            (out.parent / "prepare_color.metal").write_text(color_cache_source(text, formula))
+            (out.parent / "prepare_color.metal").write_text(input_sanitize.sanitize_msl(color_cache_source(text, formula)))
     if lossy:
         from fsr412.lossy_shaders import apply_lossy_pre, apply_lossy_post
         if stage in ("pre", "pre_reuse"):
@@ -195,7 +197,7 @@ def compile_metal(src: Path, out: Path, entry: str, external: bool = False, tier
     if prepared and stage in ("post", "post_full"):
         text = ct2d_float_dot(text)
     generated = out.with_suffix(".metal")
-    generated.write_text(text)
+    generated.write_text(input_sanitize.sanitize_msl(text))
     air = out.with_suffix(".air")
     lib = out.with_suffix(".metallib")
     run(["xcrun", "metal", "-std=macos-metal2.3", "-O3", "-c", generated, "-o", air])
@@ -234,7 +236,7 @@ def register_inline_tiles(kernels, out, *, native_aa=False):
         else:
             tiled = (out / (tile + ".metal")).read_text()
         text = inline_tile_color(tiled, prepare, stage)
-        source.write_text(text)
+        source.write_text(input_sanitize.sanitize_msl(text))
         air = source.with_suffix(".air")
         lib = source.with_suffix(".metallib")
         std = "metal4.0" if info.get("experimental_pre_tensor_projection") else "macos-metal2.3"
@@ -292,7 +294,7 @@ def main():
     selected={stage:pick(rows,stage,a.res,opts) for stage in order}
     support_dir,support_manifest=support_bundle(root,bdir,a.colorspace,a.auto_exposure)
     digest=hashlib.sha256(json.dumps(vars(a),sort_keys=True).encode())
-    extra=[init,Path(__file__).with_name("model_data.py"),Path(__file__).with_name("pre_opt.py")]
+    extra=[init,Path(input_sanitize.__file__),Path(__file__).with_name("model_data.py"),Path(__file__).with_name("pre_opt.py")]
     wide = m5_quality.eligible(key) and not a.stock_shaders
     if wide:extra.extend(m5_quality.GENERATORS)
     if a.lossy:extra += [Path(__file__).with_name("lossy_shaders.py"),Path(__file__).with_name("lossy_weights.py"),

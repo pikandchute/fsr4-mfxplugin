@@ -9,12 +9,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from fsr411 import m5_quality
+from fsr411 import input_sanitize, m5_quality
 from crossover.package_release import included
 
 
 class M5QualityTests(unittest.TestCase):
     def test_release_generators(self):
+        self.assertTrue(included("tools/fsr411/input_sanitize.py"))
         for path in m5_quality.GENERATORS:
             self.assertTrue(included(path.relative_to(ROOT).as_posix()), path)
 
@@ -51,6 +52,17 @@ class M5QualityTests(unittest.TestCase):
                     if tier == 1080:
                         names.add("pre_rg")
                     self.assertEqual(set(default["m5_kernels"]), names | {"post_wide"})
+                    for stage in names | {"post_wide"}:
+                        source = (cache / "m5" / (stage + ".metal")).read_text()
+                        if stage != "pre_tile":
+                            self.assertIn("sanitizeColor(r_input_color.read(", source, stage)
+                        self.assertEqual(source, input_sanitize.sanitize_msl(source), stage)
+                    if lite:
+                        self.assertIn("sanitizeColor(r_input_color.read(", (cache / "prepare_color.metal").read_text())
+                    else:
+                        self.assertEqual(default["input_sanitize"], input_sanitize.REVISION)
+                        self.assertIn("sanitizeColor(r_input_color.read(", (cache / "ae.metal").read_text())
+                    self.assertIn("rw_history_color.write(finiteHistory(", (cache / "m5/post_wide.metal").read_text())
                     if "pre_depth" in names:
                         self.assertIn("depth2d<float, access::read> r_depth", (cache / "m5/pre_depth.metal").read_text())
                     if tier == 1080 and not lite:

@@ -17,6 +17,13 @@ layer used by both the live bridge and the standalone 4.1.1 runner.
 | Pre-exposure | Divide input colour by finite, positive `preExposure`; keep previous pre-exposure per stream. |
 | Exposure texture | Independently multiply by exposure. A missing texture means neutral one. Auto exposure ignores a supplied manual exposure texture. |
 
+Full and Lite sanitize raw RGB channels before exposure, including on Reduced
+Grid paths. Negative values, NaNs and infinities become zero. Finite values
+above 65000 clamp to 65000. The shaders compare IEEE 754 bit patterns so
+these checks survive fast math. The standard POST history store also replaces
+nonfinite channels with zero while preserving finite values. Rebuild any
+precompiled shader bundles to pick up these guards.
+
 MetalFX's documented motion-vector sign already agrees with FSR. Applying an
 additional DLSS sign flip at the hook would reverse motion. Zero or negative
 motion scales are valid; texture allocation does not determine the scale.

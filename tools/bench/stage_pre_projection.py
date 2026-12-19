@@ -193,11 +193,13 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
         if rg:
             import sys
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from fsr411.input_sanitize import sanitize_msl
             from fsr412.compile_fsr412 import reflect_bindings
             pre = manifest['kernels']['pre']
             if pre['wgsize'] != [256, 1, 1] or 'literal_tables' in pre:
                 raise ValueError('Unexpected untiled Lite PRE')
             text = rg_projection((cache / 'pre.metal').read_text(), (cache / 'prepare_color.metal').read_text())
+            text = sanitize_msl(text)
             buffers, textures, samplers = reflect_bindings(text, pre['entry'])
             if buffers != pre['buffers'] + [[7, 'Fsr411Tables']] or textures != pre['textures'][:7]:
                 raise ValueError('Unexpected RG bindings')

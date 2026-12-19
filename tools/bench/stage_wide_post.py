@@ -245,8 +245,10 @@ def stage(base, output):
     if is_lite and 'post_tile_inline' in manifest['kernels']:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from fsr411.input_sanitize import sanitize_msl
         from fsr412.optimization import inline_tile_color
         source = inline_tile_color(source, (base / 'prepare_color.metal').read_text(), 'post')
+        source = sanitize_msl(source)
         entry['textures'] = [binding for binding in entry['textures'] if binding[0] != 8]
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
