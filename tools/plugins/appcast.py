@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUILD = "5"
+BUILD = "6"
 ACCOUNT = "io.github.pikandchute.fsr4-mfxplugin"
 PUBLIC_KEY = "sge5SE8Li89M234M0m0fx3gFY4X1JAoTuvWXjTPk1uE="
 RELEASES = "https://github.com/pikandchute/fsr4-mfxplugin/releases"

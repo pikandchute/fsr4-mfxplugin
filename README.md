@@ -40,6 +40,10 @@ Full RG skips unused reprojection and shares an 18×18 depth tile when the rende
 
 Use `--stock-shaders` with either shader compiler in a separate build directory to measure the portable PRE and original POST on the same MPP network. Tensor accumulation and filter rounding can change pixels and temporal history.
 
+### Pre-M5 SIMD optimizations
+
+Build 6 uses compact INT8 staging for downsampling in all four plugins. Eligible frames can read Depth32Float directly. Lite and Lite RG can convert color inline, and both RG plugins can resolve inline and skip an unused reprojection write. The runtime selects these paths automatically. No settings changes are required.
+
 ### Sparkle updates
 
 Build 3 introduces a separate [Sparkle feed](https://sparkle-project.org/documentation/publishing/) for Full, FullRG, Lite and LiteRG. The manager handles update checks and consent. The plugins keep ABI 1 and do not load Sparkle into games. Use a manager with MFXSwitch feed support. Older installations need a one-time manual upgrade or a manager release that bundles the new plugins. A manual override takes precedence over a bundled plugin. Restart running games after updating.
@@ -51,7 +55,7 @@ Enter `https://github.com/pikandchute/fsr4-mfxplugin` in OmniScale to discover p
 1. Set `BUILD` in [appcast.py](tools/plugins/appcast.py) to a strictly higher number for each release. It controls all four bundle versions and the `plugins-<BUILD>` GitHub tag. The FSR model version stays separate.
 2. Use the official [Sparkle 2.11 or later tools](https://github.com/sparkle-project/Sparkle/releases) on the signing Mac. The Keychain account is `io.github.pikandchute.fsr4-mfxplugin`. Keep the private key backed up securely outside the checkout. Ordinary plugin builds only need the public key. A new key or feed requires a manual upgrade.
 3. With the Lite inputs imported, run `make plugin-appcasts SPARKLE_BIN=/path/to/Sparkle/bin`. This builds the universal plugins and stages four ZIPs and four XML feeds in `dist/plugins-<BUILD>/`. It refuses to overwrite a staged release. Run `make test-plugin-appcasts` to repeat verification offline using CryptoKit and macOS code signing.
-4. Create a draft GitHub release with the versioned tag. Upload the four ZIPs first and then the four `.mfxplugin.xml` feeds, preserving filenames and bytes. For example, build 5 uses tag `plugins-5`, archive `Full-5.zip` and feed `Full.mfxplugin.xml`. Publish the complete release as **Latest**. Mark beta releases as prereleases. Keep old ZIPs available and include every supported feed in each stable release, even for unchanged plugins. The build commands do not publish anything.
+4. Create a draft GitHub release with the versioned tag. Upload the four ZIPs first and then the four `.mfxplugin.xml` feeds, preserving filenames and bytes. For example, build 6 uses tag `plugins-6`, archive `Full-6.zip` and feed `Full.mfxplugin.xml`. Publish the complete release as **Latest**. Mark beta releases as prereleases. Keep old ZIPs available and include every supported feed in each stable release, even for unchanged plugins. The build commands do not publish anything.
 
 ### Runtime weights
 
