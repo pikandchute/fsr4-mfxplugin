@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUILD = "6"
+BUILD = "7"
 ACCOUNT = "io.github.pikandchute.fsr4-mfxplugin"
 PUBLIC_KEY = "sge5SE8Li89M234M0m0fx3gFY4X1JAoTuvWXjTPk1uE="
 RELEASES = "https://github.com/pikandchute/fsr4-mfxplugin/releases"
@@ -46,6 +46,10 @@ def inspect_bundle(bundle):
             raise ValueError(f"{bundle.name} has unexpected {key}")
     if manifest["model"]["id"] != MODELS[name] or manifest["abi"] != 1:
         raise ValueError(f"Unexpected plugin model or ABI in {bundle.name}")
+    sources = json.loads((ROOT / "src/fsr41x/dll_sources.json").read_text())
+    model = MODELS[name.removesuffix("RG")]
+    if {w["modelID"] for w in manifest["weights"]} != {model} or manifest.get("dllSources") != {model: sources[model]}:
+        raise ValueError(f"Unexpected DLL guidance for {bundle.name}")
     subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", bundle], check=True)
     return info
 

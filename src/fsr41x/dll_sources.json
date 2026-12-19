@@ -1,0 +1,28 @@
+{
+  "mfx.amd.fsr.4.1.1": {
+    "source": "AMD FSR SDK 2.3.0",
+    "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/60f4ea81909200d8542eca14dccb2628b763a9a3/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll",
+    "path": "Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll",
+    "builds": [
+      {
+        "filename": "amd_fidelityfx_upscaler_dx12.dll",
+        "version": "4.1.1.2740",
+        "sha256": "d0dcccc74a43c44ba435b7a369b456e0970d8a4464e4bd683119b374f2c9fb46"
+      }
+    ]
+  },
+  "mfx.amd.fsr.4.1.2": {
+    "source": "AMD Software Adrenalin Edition",
+    "url": "https://www.amd.com/en/support/download/drivers.html",
+    "builds": [
+      {
+        "filename": "amdxcffx64.dll",
+        "sha256": "c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3"
+      },
+      {
+        "filename": "amdvkffx64.dll",
+        "sha256": "80e761f7c8c0ec8ead7b321df01911baaf917defae51388d29eaecb1d6bc58bd"
+      }
+    ]
+  }
+}

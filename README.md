@@ -26,7 +26,7 @@ Bundle IDs use the prefix `io.github.pikandchute.fsr4-mfxplugin.` followed by `f
 | `build/plugins/Lite.mfxplugin` | `mfx.amd.fsr.4.1.2` |
 | `build/plugins/LiteRG.mfxplugin` | `fsr.4.1.2.rg` |
 
-Install the desired bundles with a plugin-capable MFXSwitch provider. They use ad hoc signatures for local testing.
+Install the desired bundles with a plugin-capable MFXSwitch provider. They use ad hoc signatures for local testing. Each manifest includes [DLL import guidance](src/fsr41x/dll_sources.json) for its weight set. Full and Full RG share one source entry, and Lite and Lite RG share another. DLL hashes identify known builds. Managers verify the extracted bytes against the separate weight digests.
 
 Standard Full and Lite support outputs up to **7680×4320**. The runtime selects the 4320 tier when the output exceeds 3840 pixels wide or 2160 pixels high, including 5120×1440 and 5120×2880. The tier reuses the existing normal and Ultra Performance weights. RG bundles keep their smaller network tiers and their existing output limits.
 

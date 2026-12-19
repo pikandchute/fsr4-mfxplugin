@@ -40,11 +40,12 @@ def build(assets, directory, *, lite, reduced, fixture=False):
         resources = contents / "Resources"
         shutil.copytree(assets, resources)
         catalog = json.loads((ROOT / "src/fsr41x/fsr4_weights.json").read_text())
+        sources = json.loads((ROOT / "src/fsr41x/dll_sources.json").read_text())
         weights = []
         for resource in catalog[model].values():
             weights.append(dict(modelID=model, **resource))
         manifest = dict(schemaVersion=1, abi=1, type="upscaler", minimumOSVersion="26.0",
-                        minimumAppleGPUFamily=7, weights=weights,
+                        minimumAppleGPUFamily=7, weights=weights, dllSources={model: sources[model]},
                         model=descriptor)
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         (contents / "Info.plist").write_bytes(plistlib.dumps(dict(
