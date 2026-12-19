@@ -63,7 +63,7 @@ def source_for(row):
     return p
 
 
-def support_bundle(root, builddir, colorspace, auto_exposure):
+def support_bundle(root, builddir, colorspace, auto_exposure, source_only=False):
     # AE/RCAS have no Lite neural coefficients. Use the matching color space
     # and the split exposure ABI; a clean build can compile these three alone.
     names = ("ae", "ae_finalize", "rcas")
@@ -74,7 +74,7 @@ def support_bundle(root, builddir, colorspace, auto_exposure):
                 continue
             if manifest.get("colorspace") != colorspace or manifest.get("auto_exposure") != auto_exposure or manifest.get("auto_exposure_dispatches") != 2:
                 continue
-            if all(name in manifest["kernels"] and (path.parent / manifest["kernels"][name]["library"]).is_file() for name in names):
+            if all(name in manifest["kernels"] and manifest["kernels"][name]["library"].endswith(".metal" if source_only else ".metallib") and (path.parent / manifest["kernels"][name]["library"]).is_file() for name in names):
                 return path.parent, manifest
         except (OSError, ValueError, KeyError):
             continue
@@ -82,6 +82,8 @@ def support_bundle(root, builddir, colorspace, auto_exposure):
                "--builddir", builddir, "--res", "1080", "--colorspace", str(colorspace),
                "--auto-exposure",str(auto_exposure),
                "--optimize", "1", "--profile", "exact-fast", "--only", *names]
+    if source_only:
+        command.append("--source-only")
     result = json.loads(run(command))
     path = Path(result["dir"]) / "bindings.json"
     return path.parent, json.loads(path.read_text())
@@ -162,8 +164,18 @@ def signed_square(text: str) -> str:
     return "".join(result)
 
 
+def library_for(source, source_only, std="macos-metal2.3"):
+    if source_only:
+        return source
+    air = source.with_suffix(".air")
+    lib = source.with_suffix(".metallib")
+    run(["xcrun", "metal", "-std=" + std, "-O3", "-c", source, "-o", air])
+    run(["xcrun", "metallib", air, "-o", lib])
+    return lib
+
+
 def compile_metal(src: Path, out: Path, entry: str, external: bool = False, tier: int = 1080, prepared=False, stage="", pixel_fix=False,
-                  lossy=False, low_res_mv=True, depth_inverted=False, initializer=None, base_initializer=None, receipt=None, new_look=False):
+                  lossy=False, low_res_mv=True, depth_inverted=False, initializer=None, base_initializer=None, receipt=None, new_look=False, source_only=False):
     text = src.read_text()
     is_post = stage in ("post", "post_full", "post_reuse")
     if external:
@@ -198,11 +210,7 @@ def compile_metal(src: Path, out: Path, entry: str, external: bool = False, tier
         text = ct2d_float_dot(text)
     generated = out.with_suffix(".metal")
     generated.write_text(input_sanitize.sanitize_msl(text))
-    air = out.with_suffix(".air")
-    lib = out.with_suffix(".metallib")
-    run(["xcrun", "metal", "-std=macos-metal2.3", "-O3", "-c", generated, "-o", air])
-    run(["xcrun", "metallib", air, "-o", lib])
-    return generated, lib
+    return generated, library_for(generated, source_only)
 
 
 def reflect_bindings(src: str, entry: str):
@@ -219,7 +227,7 @@ def reflect_bindings(src: str, entry: str):
     return bufs, tex, sam
 
 
-def register_inline_tiles(kernels, out, *, native_aa=False):
+def register_inline_tiles(kernels, out, source_only=False, *, native_aa=False):
     prepare = (out / "prepare_color.metal").read_text()
     for stage in ("pre", "post"):
         tile = stage + "_tile"
@@ -237,11 +245,8 @@ def register_inline_tiles(kernels, out, *, native_aa=False):
             tiled = (out / (tile + ".metal")).read_text()
         text = inline_tile_color(tiled, prepare, stage)
         source.write_text(input_sanitize.sanitize_msl(text))
-        air = source.with_suffix(".air")
-        lib = source.with_suffix(".metallib")
         std = "metal4.0" if info.get("experimental_pre_tensor_projection") else "macos-metal2.3"
-        run(["xcrun", "metal", "-std=" + std, "-O3", "-c", source, "-o", air])
-        run(["xcrun", "metallib", air, "-o", lib])
+        lib = library_for(source, source_only, std)
         buffers, textures, samplers = reflect_bindings(text, info["entry"])
         kernels[name] = dict(info, stage=name, library=lib.name, buffers=buffers,
                              textures=textures, samplers=samplers,
@@ -251,6 +256,7 @@ def register_inline_tiles(kernels, out, *, native_aa=False):
 
 def main():
     ap=argparse.ArgumentParser()
+    ap.add_argument("--source-only", action="store_true", help="Emit stock Lite MSL for runtime compilation")
     ap.add_argument("--root",default=str(ROOT)); ap.add_argument("--builddir",default="build")
     ap.add_argument("--outdir",default=None); ap.add_argument("--res",type=int,choices=(1080,2160,4320),default=1080)
     ap.add_argument("--depth-inverted",type=int,choices=(0,1),default=0); ap.add_argument("--low-res-mv",type=int,choices=(0,1),default=1)
@@ -263,6 +269,8 @@ def main():
     ap.add_argument("--neural-tile-size",type=int,choices=(0,128,256,512,1024,2048),default=0)
     ap.add_argument("--stock-shaders", action="store_true", help="Omit M5 wide kernels for baseline comparisons")
     a=ap.parse_args(); root=Path(a.root).resolve(); bdir=Path(a.builddir).resolve()
+    if a.source_only and a.lossy:
+        ap.error("--source-only supports stock Lite only")
     if a.lossy and not a.external_post_cnb:
         raise ValueError("Lite Lossy requires the native/scalar/SIMD external CNB path")
     if a.lossy and a.pixelization_fix:
@@ -292,7 +300,7 @@ def main():
     opts={"di":a.depth_inverted,"lm":a.low_res_mv,"jm":a.jittered_mv,"cs":a.colorspace,"ae":a.auto_exposure,"up":a.ultra_performance}
     order=["pre","pad0","pass1","pad1","pad1b","pass2","pad2","pass3","pad3","post"]
     selected={stage:pick(rows,stage,a.res,opts) for stage in order}
-    support_dir,support_manifest=support_bundle(root,bdir,a.colorspace,a.auto_exposure)
+    support_dir,support_manifest=support_bundle(root,bdir,a.colorspace,a.auto_exposure,a.source_only)
     digest=hashlib.sha256(json.dumps(vars(a),sort_keys=True).encode())
     extra=[init,Path(input_sanitize.__file__),Path(__file__).with_name("model_data.py"),Path(__file__).with_name("pre_opt.py")]
     wide = m5_quality.eligible(key) and not a.stock_shaders
@@ -306,7 +314,7 @@ def main():
         digest.update(path.read_bytes())
     if a.auto_exposure and a.stock_shaders:
         digest.update(b"stock-ae")
-    digest.update(run(["xcrun","metal","--version"]))
+    digest.update(b"runtime-msl" if a.source_only else run(["xcrun","metal","--version"]))
     fingerprint=digest.hexdigest()
     manifest_path=out/"bindings.json"
     if manifest_path.exists():
@@ -321,7 +329,7 @@ def main():
         row=selected[stage]
         src=source_for(row); base=out/stage
         generated,lib=compile_metal(src,base,row["entry"],stage=="post" and bool(a.external_post_cnb),a.res,prepared,stage,bool(a.pixelization_fix),
-            lossy=lossy_active,low_res_mv=a.low_res_mv,depth_inverted=a.depth_inverted,
+            source_only=a.source_only,lossy=lossy_active,low_res_mv=a.low_res_mv,depth_inverted=a.depth_inverted,
             initializer=initializer if trained else None,base_initializer=base_initializer,receipt=receipt,new_look=bool(a.new_look))
         entry="fsr412_"+row["entry"]
         bufs,tex,sam=reflect_bindings(generated.read_text(),entry)
@@ -337,9 +345,8 @@ def main():
             # the host selects it when the tile covers every tap.
             tile = out / "post_tile"
             tile.with_suffix(".metal").write_text(post_color_tile(generated.read_text()))
-            run(["xcrun", "metal", "-std=macos-metal2.3", "-O3", "-c", tile.with_suffix(".metal"), "-o", tile.with_suffix(".air")])
-            run(["xcrun", "metallib", tile.with_suffix(".air"), "-o", tile.with_suffix(".metallib")])
-            kernels["post_tile"] = dict(info, stage="post_tile", library="post_tile.metallib", tile_side=POST_TILE_SIDE)
+            lib = library_for(tile.with_suffix(".metal"), a.source_only)
+            kernels["post_tile"] = dict(info, stage="post_tile", library=lib.name, tile_side=POST_TILE_SIDE)
     if lossy_active:
         row = selected["pre"]
         base = out / "pre_reuse"
@@ -392,18 +399,17 @@ def main():
     if prepared:
         for stage in ("pre", "pre_reuse"):
             if stage in kernels:
-                register_pre_tile(kernels, out, stage, run,
+                register_pre_tile(kernels, out, stage, run, source_only=a.source_only,
                                   integer_history=stage == "pre" and not a.lossy and not a.ultra_performance)
         if a.res <= 2160 and not (a.lossy or a.ultra_performance):
             if not a.auto_exposure:
-                register_inline_tiles(kernels, out)
+                register_inline_tiles(kernels, out, a.source_only)
             elif a.depth_inverted and a.low_res_mv and not (a.jittered_mv or a.pixelization_fix or a.stock_shaders):
-                register_inline_tiles(kernels, out)
-                register_inline_tiles(kernels, out, native_aa=True)
+                register_inline_tiles(kernels, out, a.source_only)
+                register_inline_tiles(kernels, out, a.source_only, native_aa=True)
         base=out/"prepare_color"
-        run(["xcrun","metal","-std=macos-metal2.3","-O3","-c",base.with_suffix(".metal"),"-o",base.with_suffix(".air")])
-        run(["xcrun","metallib",base.with_suffix(".air"),"-o",base.with_suffix(".metallib")])
-        kernels["prepare_color"]={"stage":"prepare_color","entry":"fsr412_prepare_color","library":"prepare_color.metallib",
+        lib = library_for(base.with_suffix(".metal"), a.source_only)
+        kernels["prepare_color"]={"stage":"prepare_color","entry":"fsr412_prepare_color","library":lib.name,
             "wgsize":[16,16,1],"buffers":[[0,"MLSR_Optimized_Constants"]],"textures":[[0,"r_input_color"],[1,"r_auto_exposure_texture"],[2,"rw_prepared_color"]],"samplers":[]}
     for name in ("ae","ae_finalize","rcas"):
         entry=support_manifest["kernels"][name]

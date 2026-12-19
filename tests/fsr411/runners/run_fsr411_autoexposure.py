@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common"))
 import probe_pipeline as probe
 
 from fsr411.compile_fsr411 import portability_source, run
-from fsr402.compile_variant import parse_signature, wgsize
+from fsr411.shader_build import parse_signature, wgsize
 from fsr411.autoexposure import split_autoexposure
 
 

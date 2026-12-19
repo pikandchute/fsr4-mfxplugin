@@ -150,6 +150,7 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
         raise ValueError('Expected the normal Full initializer from this checkout')
     stage = 'pre_tile' if lite else 'pre'
     kernel = manifest['kernels'][stage]
+    source_only = kernel['library'].endswith('.metal')
     if (kernel['wgsize'] != [256, 1, 1] or (lite and kernel.get('tile_side') != 16)
             or 'literal_tables' in kernel or any(index == 7 for index, _ in kernel['buffers'])):
         raise ValueError('Unexpected PRE geometry or binding layout')
@@ -176,9 +177,12 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
         library = cache / kernel['library']
         metal.write_text(source)
         (cache / PRE_MPP_WEIGHTS).write_bytes(weights)
-        subprocess.run(['xcrun', 'metal', '-std=metal4.0', *metal_options(kernel, lite),
-                        f'-fmodules-cache-path={tmp}/modules', '-c', metal, '-o', air], check=True)
-        subprocess.run(['xcrun', 'metallib', air, '-o', library], check=True)
+        if source_only:
+            library = metal
+        else:
+            subprocess.run(['xcrun', 'metal', '-std=metal4.0', *metal_options(kernel, lite),
+                            f'-fmodules-cache-path={tmp}/modules', '-c', metal, '-o', air], check=True)
+            subprocess.run(['xcrun', 'metallib', air, '-o', library], check=True)
         kernel['buffers'].append([7, 'Fsr411Tables'])
         kernel.update(literal_tables=PRE_MPP_WEIGHTS,
                       literal_tables_sha256=hashlib.sha256(weights).hexdigest(),
@@ -189,7 +193,7 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
             import sys
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
             from fsr412.compile_fsr412 import register_inline_tiles
-            register_inline_tiles(manifest['kernels'], cache)
+            register_inline_tiles(manifest['kernels'], cache, source_only)
         if rg:
             import sys
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -206,9 +210,12 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
             src = cache / 'pre_rg.metal'
             lib = cache / 'pre_rg.metallib'
             src.write_text(text)
-            subprocess.run(['xcrun', 'metal', '-std=metal4.0', '-O3', f'-fmodules-cache-path={tmp}/modules',
-                            '-c', src, '-o', src.with_suffix('.air')], check=True)
-            subprocess.run(['xcrun', 'metallib', src.with_suffix('.air'), '-o', lib], check=True)
+            if source_only:
+                lib = src
+            else:
+                subprocess.run(['xcrun', 'metal', '-std=metal4.0', '-O3', f'-fmodules-cache-path={tmp}/modules',
+                                '-c', src, '-o', src.with_suffix('.air')], check=True)
+                subprocess.run(['xcrun', 'metallib', src.with_suffix('.air'), '-o', lib], check=True)
             manifest['kernels']['pre_rg'] = dict(
                 pre, stage='pre_rg', library=lib.name, buffers=buffers, textures=textures, samplers=samplers,
                 experimental_pre_tensor_projection=True, literal_tables=PRE_MPP_WEIGHTS,

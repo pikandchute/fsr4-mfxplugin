@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// The hook receives MetalFX inputs AFTER D3DMetal translated DLSS/NGX.
 // All coordinate/unit conversion is centralized in fsr4_input.h.
 #include "fsr4_live_common.h"
 

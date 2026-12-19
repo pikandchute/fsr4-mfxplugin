@@ -512,7 +512,7 @@ int run(int argc, char **argv) {
             else if(arg=="--i8mpp" || arg=="--native") options.backend=fsr411::Backend::Native;
             else if(arg=="--simd" || arg=="--fp16") options.backend=fsr411::Backend::Simd;
             else if(arg=="--mpp" || arg=="--cnb")
-                fail("--mpp/--cnb are FSR 4.0.2 options; select --reference, --scalar, --simd, or --i8mpp");
+                fail("--mpp/--cnb are unsupported. Select --reference, --scalar, --simd, or --i8mpp");
             else if(arg=="--builddir") buildDir=value();
             else if(arg=="--root") root=value();
             else if(arg=="--profile") profile=value();

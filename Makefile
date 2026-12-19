@@ -1,7 +1,7 @@
-# fsr4-mac build
+# FSR 4.1.x Metal encoder
 CXX      := clang++
 FSR4_MIN_MACOS ?= 26.0
-SRC_INC  := -I src -I src/common -I src/live -I src/fsr402 -I src/fsr41x -I src/anr -I src/netal
+SRC_INC  := -I src -I src/common -I src/live -I src/fsr41x
 CXXFLAGS := -std=c++17 -O2 -Wall -mmacosx-version-min=$(FSR4_MIN_MACOS) $(SRC_INC)
 SDKROOT  := $(shell xcrun --sdk macosx --show-sdk-path)
 FRAMEWORKS := -framework Metal -framework Foundation
@@ -11,7 +11,8 @@ BINDIR   := tools/bin
 # fsr411_runtime.h hosts both 4.1.x sessions and includes their layout policies.
 FSR41_RUNTIME_HEADERS := src/fsr41x/fsr411_runtime.h src/fsr41x/fsr411_model.h src/fsr41x/fsr411_scratch_layout.h \
     src/common/fsr4_input.h src/common/fsr4_log.h src/fsr41x/fsr411_simd_weights.h src/fsr41x/fsr411_mpp_policy.h \
-    src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr41x_reduced_grid.h src/fsr41x/fsr412_session.inc
+    src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr41x_reduced_grid.h src/fsr41x/fsr412_session.inc \
+    src/fsr41x/fsr4_resources.h
 
 # Single-source test binary: $(1)=output, $(2)=source, $(3)=extra prerequisites,
 # $(4)=extra compile flags, $(5)=extra link inputs after $(FRAMEWORKS).
@@ -27,32 +28,29 @@ $(1): $(2) $(3) Makefile
 	$$(CXX) $$(CXXFLAGS) $(4) $$< -o $$@
 endef
 
-all: $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase $(BINDIR)/compare $(BINDIR)/bilin $(BINDIR)/bin2png
+all: build/libFSR4.a
 
-test: test-input test-settings test-fsr411-math test-installer test-fsr411-layout test-fsr411-cache test-fsr411-mpp-policy test-fsr412-options test-fsr412-neural-tiles test-fsr41x-rg test-fsr4-panel-settings test-fsr4-display-settings test-fsr4-display-hook test-netal-input test-anr-input build/tests/backend_policy_test
-	build/tests/backend_policy_test
+CORE := src/live/fsr4_live.mm src/fsr41x/fsr411_live.mm src/fsr41x/fsr412_live.mm
+OBJECTS := $(CORE:src/%.mm=build/obj/%.o)
+
+build/libFSR4.a: $(OBJECTS)
+	libtool -static -o $@ $^
+
+build/obj/%.o: src/%.mm Makefile
+	mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fobjc-arc -fvisibility=hidden -MMD -MP -c $< -o $@
+
+-include $(OBJECTS:.o=.d)
+
+test: test-input test-fsr411-math test-fsr411-layout test-fsr411-cache test-fsr411-mpp-policy test-fsr412-options test-fsr412-neural-tiles test-fsr41x-rg
 	python3 -m unittest discover -s tests -t . -p 'test_*.py'
 
-$(eval $(call compile_cpp,build/tests/backend_policy_test,tests/core/backend_policy_test.cpp))
 $(eval $(call compile_cpp,build/tests/input_contract_test,tests/core/input_contract_test.cpp))
 $(eval $(call compile_cpp,build/tests/fsr411_math_test,tests/fsr411/fsr411_math_test.cpp))
 $(eval $(call compile_cpp,build/tests/fsr411_scratch_layout_test,tests/fsr411/fsr411_scratch_layout_test.cpp,src/fsr41x/fsr411_scratch_layout.h,-Wextra -Werror))
 $(eval $(call compile_cpp,build/tests/fsr412_neural_tile_test,tests/fsr412/fsr412_neural_tile_test.cpp,src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr411_model.h,-Wextra -Werror))
 $(eval $(call compile_cpp,build/tests/fsr41x_reduced_grid_test,tests/fsr412/fsr41x_reduced_grid_test.cpp,src/fsr41x/fsr41x_reduced_grid.h,-Wextra -Werror))
 $(eval $(call compile_cpp,build/tests/fsr411_mpp_policy_test,tests/fsr411/fsr411_mpp_policy_test.cpp,src/fsr41x/fsr411_mpp_policy.h src/fsr41x/fsr411_model.h,-Wextra -Werror))
-$(eval $(call compile_cpp,build/tests/netal_input_test,tests/netal/netal_input_test.cpp,src/netal/netal_live.h src/live/fsr4_live.h src/common/fsr4_input.h,-Wextra -Werror))
-$(eval $(call compile_cpp,build/tests/anr_input_test,tests/anr/anr_input_test.cpp,src/anr/anr_live.h,-Wextra -Werror))
-$(eval $(call compile_cpp,build/tests/fsr4_display_settings_test,tests/core/fsr4_display_settings_test.cpp,src/common/fsr4_display_settings.h,-Wextra -Werror))
-
-build/tests/fsr4_display_hook_test: tests/core/fsr4_display_hook_test.mm hook/fsr4_display_hook.mm src/common/fsr4_display_settings.h Makefile
-	mkdir -p build/tests
-	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc tests/core/fsr4_display_hook_test.mm hook/fsr4_display_hook.mm $(FRAMEWORKS) -framework QuartzCore -framework CoreGraphics -Wl,-U,_fsr4_anr_in_extra_present -Wl,-U,_fsr4_anr_is_3x_active -o $@
-
-test-fsr4-display-settings: build/tests/fsr4_display_settings_test
-	$<
-
-test-fsr4-display-hook: build/tests/fsr4_display_hook_test
-	$<
 
 test-input: build/tests/input_contract_test
 	$<
@@ -69,28 +67,10 @@ test-fsr411-mpp-policy: build/tests/fsr411_mpp_policy_test
 test-fsr412-neural-tiles: build/tests/fsr412_neural_tile_test
 	$<
 
-.PHONY: test-fsr41x-rg
 test-fsr41x-rg: build/tests/fsr41x_reduced_grid_test
 	$<
 
-test-netal-input: build/tests/netal_input_test
-	$<
-
-test-anr-input: build/tests/anr_input_test
-	$<
-
-test-settings: build/tests/fsr4_settings_test
-	@set -e; for mode in default environment environment-fast environment-lossy2 environment-int8-lite environment-int8-lite-lossy environment-lite-lossy environment-7 environment-int8-lite-lossy-tiled environment-lite-lossy-tiled environment-8 legacy-default environment-fsr4 model netal file; do \
-	  build/tests/fsr4_settings_test $$mode; \
-	done
-
-build/tests/fsr4_settings_test: tests/core/fsr4_settings_test.cpp src/live/fsr4_live.mm src/live/fsr4_panel.mm Makefile
-	mkdir -p build/tests
-	$(CXX) $(CXXFLAGS) -fobjc-arc -x objective-c++ tests/core/fsr4_settings_test.cpp src/live/fsr4_live.mm src/live/fsr4_panel.mm $(FRAMEWORKS) -Wl,-U,_fsr411_encode_live_frame -Wl,-U,_fsr411_invalidate_owner -Wl,-U,_fsr411_release_owner -Wl,-U,_fsr412_encode_live_frame -Wl,-U,_fsr412_invalidate_owner -Wl,-U,_fsr412_release_owner -Wl,-U,_fsr4_netal_encode_live_frame -Wl,-U,_fsr4_netal_invalidate_owner -Wl,-U,_fsr4_netal_release_owner -o build/tests/fsr4_settings_test
-
-test-gpu: $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase
-	python3 tools/bench/check_backends.py
-	$(MAKE) test-fsr411-gpu
+test-gpu: test-fsr411-gpu
 
 # GPU suites run sequentially, even when the outer make uses -j. The native
 # suite requires an Apple family 10 GPU; test-fsr411-scalar is portable.
@@ -109,7 +89,7 @@ test-fsr411-gpu:
 	$(MAKE) test-fsr411-live
 	$(MAKE) test-fsr411-cli
 
-build-fsr411-tests: build/tests/fsr411_native_test build/tests/fsr411_runtime_test build/tests/fsr411_lossy_cadence_test dist/crossover/fsr411_live_regions_test
+build-fsr411-tests: build/tests/fsr411_native_test build/tests/fsr411_runtime_test build/tests/fsr411_lossy_cadence_test build/tests/fsr411_live_regions_test
 
 $(eval $(call compile_mm,build/tests/fsr411_native_test,tests/fsr411/fsr411_native_test.mm,src/fsr41x/fsr411_model.h src/fsr41x/fsr411_simd_weights.h src/fsr41x/fsr411_mpp_policy.h))
 $(eval $(call compile_mm,build/tests/fsr411_quantize_test,tests/fsr411/fsr411_quantize_test.mm,src/fsr41x/fsr411_model.h,-Wextra -Werror))
@@ -221,20 +201,15 @@ test-fsr411-cadence: build/tests/fsr411_lossy_cadence_test
 	build/tests/fsr411_lossy_cadence_test "$(CURDIR)" --compile --mtl4
 	build/tests/fsr411_lossy_cadence_test "$(CURDIR)" --compile --inflight
 	build/tests/fsr411_lossy_cadence_test "$(CURDIR)" --compile --inflight --mtl4
+$(eval $(call compile_mm,build/tests/fsr411_live_regions_test,tests/fsr411/fsr411_live_regions_test.mm,build/libFSR4.a,,build/libFSR4.a -framework MetalFX))
 
-dist/crossover/libfsr4hook.dylib: src/common/fsr4_fg_settings.h src/common/fsr4_display_settings.h tools/crossover/crossover_fsr4.py hook/fsr4_metalfx.m hook/fsr4_display_hook.mm src/live/fsr4_live.mm src/live/fsr4_panel.mm src/live/fsr4_live.h src/common/fsr4_device.h src/common/fsr4_backend.h src/fsr402/fsr4_provider.h src/fsr402/pass0_weights.h src/fsr402/i8mpp_host.h src/fsr41x/fsr411_live.mm src/live/fsr411_capture_io.h src/fsr41x/fsr412_live.mm src/live/fsr4_live_common.h src/fsr41x/fsr412_runtime.h src/netal/netal_live.h src/netal/netal_live.mm tools/netal/netal_integration.py third_party/netal/source_manifest.json src/anr/anr_runtime.h src/anr/anr_runtime.mm src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_helpers.metal hook/anr_metalfx.mm $(FSR41_RUNTIME_HEADERS) Makefile
-	python3 -c 'import sys; sys.path.insert(0, "tools/crossover"); import crossover_fsr4 as c; c.build_hook(c.DIST / "hook.log")'
-
-dist/crossover/fsr411_live_regions_test: tests/fsr411/fsr411_live_regions_test.mm src/live/fsr4_live.h src/common/fsr4_input.h dist/crossover/libfsr4hook.dylib Makefile
-	$(CXX) $(CXXFLAGS) -fobjc-arc -arch x86_64 $< dist/crossover/libfsr4hook.dylib $(FRAMEWORKS) -framework MetalFX -Wl,-rpath,"$(CURDIR)/dist/crossover" -o $@
-
-test-fsr411-live: dist/crossover/fsr411_live_regions_test
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" i8mpp classic switch
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" i8mpp mtl4 switch
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" i8mpp classic fast
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" i8mpp mtl4 fast
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" i8mpp classic rcas-history
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" i8mpp mtl4 rcas-history
+test-fsr411-live: build/tests/fsr411_live_regions_test
+	FSR4_COMPILE=1 $< "$(CURDIR)" i8mpp classic switch
+	FSR4_COMPILE=1 $< "$(CURDIR)" i8mpp mtl4 switch
+	FSR4_COMPILE=1 $< "$(CURDIR)" i8mpp classic fast
+	FSR4_COMPILE=1 $< "$(CURDIR)" i8mpp mtl4 fast
+	FSR4_COMPILE=1 $< "$(CURDIR)" i8mpp classic rcas-history
+	FSR4_COMPILE=1 $< "$(CURDIR)" i8mpp mtl4 rcas-history
 
 $(eval $(call compile_mm,build/tests/fsr412_optimization_test,tests/fsr412/fsr412_optimization_test.mm,src/fsr41x/fsr412_runtime.h $(FSR41_RUNTIME_HEADERS),-isysroot $(SDKROOT)))
 
@@ -248,14 +223,8 @@ build/obj/fsr411_cli.o build/obj/fsr412_cli.o: build/obj/%.o: src/fsr41x/%.mm sr
 
 build/obj/fsr412_cli.o: src/fsr41x/fsr412_runtime.h
 
-$(BINDIR)/fsr4mac: Makefile src/fsr402/fsr4mac.mm src/common/pngio.h src/fsr402/fsr4_provider.h src/fsr402/pass0_weights.h src/fsr402/i8mpp_host.h src/common/fsr4_backend.h src/common/fsr4_device.h build/obj/fsr411_cli.o build/obj/fsr412_cli.o
-	$(CXX) $(CXXFLAGS) -isysroot $(SDKROOT) $(FRAMEWORKS) $(ZLIB) -o $@ src/fsr402/fsr4mac.mm build/obj/fsr411_cli.o build/obj/fsr412_cli.o
-
-$(BINDIR)/gen_testcase: src/cli/gen_testcase.cpp
-	$(CXX) $(CXXFLAGS) -o $@ src/cli/gen_testcase.cpp
-
-$(BINDIR)/compare $(BINDIR)/bilin $(BINDIR)/bin2png: $(BINDIR)/%: src/cli/%.cpp src/common/pngio.h
-	$(CXX) $(CXXFLAGS) $(ZLIB) -o $@ $<
+$(BINDIR)/fsr4mac: src/fsr41x/recording_main.cpp build/obj/fsr411_cli.o build/obj/fsr412_cli.o
+	$(CXX) $(CXXFLAGS) $^ $(FRAMEWORKS) $(ZLIB) -o $@
 
 lossy2-weights:
 	python3 tools/fsr411/fetch_lossy2_weights.py
@@ -263,20 +232,9 @@ lossy2-weights:
 lite-lossy-weights:
 	python3 tools/fsr412/fetch_lossy_weights.py
 
-$(eval $(call compile_mm,build/tests/fsr412_options_test,tests/fsr412/fsr412_options_test.mm,src/fsr41x/fsr412_runtime.h src/fsr41x/fsr412_live.mm src/live/fsr4_live_common.h src/fsr41x/fsr412_cli.mm src/fsr41x/fsr4_cli_recording.h src/live/fsr411_capture_io.h src/common/pngio.h $(FSR41_RUNTIME_HEADERS),,$(ZLIB)))
+$(eval $(call compile_mm,build/tests/fsr412_options_test,tests/fsr412/fsr412_options_test.mm,src/fsr41x/fsr412_runtime.h src/fsr41x/fsr412_live.mm src/live/fsr4_live_common.h src/fsr41x/fsr412_cli.mm src/fsr41x/fsr4_cli_recording.h src/live/fsr4_live.h src/common/pngio.h $(FSR41_RUNTIME_HEADERS),,$(ZLIB)))
 
 test-fsr412-options: build/tests/fsr412_options_test
-	$<
-
-build/tests/fsr4_panel_settings_test build/tests/fsr4_panel_ui_test: build/tests/%: tests/core/%.mm tools/crossover/panel_app.mm Makefile
-	mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fobjc-arc $< -framework Foundation -framework AppKit -framework QuartzCore -o $@
-
-test-fsr4-panel-settings: build/tests/fsr4_panel_settings_test
-	$<
-
-# Requires a macOS GUI session; does not launch a game or load the hook.
-test-fsr4-panel-ui: build/tests/fsr4_panel_ui_test
 	$<
 
 $(eval $(call compile_mm,build/tests/fsr412_modes_ab,tools/bench/fsr412_modes_ab.mm,tools/bench/bench_gpu.h src/fsr41x/fsr412_runtime.h $(FSR41_RUNTIME_HEADERS)))
@@ -302,10 +260,6 @@ test-fsr412-new-look: build/tests/fsr412_new_look_gpu build/tests/fsr412_modes_a
 
 bench-fsr412-modes: build/tests/fsr412_modes_ab
 	$< "$(CURDIR)" --bench 30 --size 864 560 1712 1112
-
-build/tests/fsr_modes_thermal: tools/bench/fsr_modes_thermal.mm tools/bench/bench_gpu.h src/live/fsr4_live.mm src/fsr41x/fsr411_live.mm src/fsr41x/fsr412_live.mm src/netal/netal_live.mm $(wildcard src/*/*.h src/fsr41x/*.inc) Makefile
-	mkdir -p build/tests
-	$(CXX) $(CXXFLAGS) -fobjc-arc -isysroot $(SDKROOT) $(filter %.mm,$^) $(FRAMEWORKS) $(ZLIB) -o $@
 
 # INT2 rounding ported from M5, tested through the actual pre-M5 shader.
 build/tests/fsr411_simd_quantize_test.metallib: tests/fsr411/fsr411_simd_quantize_test.metal src/fsr41x/shaders/fsr411_simd.metal src/fsr41x/fsr411_model.h Makefile
@@ -398,71 +352,10 @@ test-fsr-pre-m5:
 	$(MAKE) test-fsr411-simd-lossy412
 	$(MAKE) test-fsr412-simd
 
-# Rosetta/CrossOver host integration, forced pre-M5 backend on any Apple7+ GPU.
-test-fsr411-live-simd: dist/crossover/fsr411_live_regions_test
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" simd classic switch
-	FSR4_COMPILE=1 arch -x86_64 $< "$(CURDIR)" simd mtl4 switch
 
-# Netal stays opt-in. Source compilation requires no NVIDIA model; an actual
-# probe needs a separately supplied complete runtime (see docs/NETAL.md).
-netal-source-check:
-	python3 tools/netal/netal_probe.py --source "$(NETAL_SOURCE)" --build-only --arch arm64
-	python3 tools/netal/netal_probe.py --source "$(NETAL_SOURCE)" --build-only --arch x86_64
-
-build/anr_helpers_ui_v2.metallib: src/anr/anr_helpers.metal
-	mkdir -p build
-	xcrun metal -std=metal3.0 -O2 -c $< -o build/anr_helpers_ui_v2.air
-	xcrun metallib build/anr_helpers_ui_v2.air -o $@
-
-build/anr_tools/anr_replay: tools/anr/replay.mm src/anr/anr_runtime.mm src/anr/anr_runtime.h
-	mkdir -p build/anr_tools
-	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc tools/anr/replay.mm src/anr/anr_runtime.mm $(FRAMEWORKS) -o $@
-
-build/anr_tools/anr_live_test: tests/anr/anr_live_test.mm src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_runtime.h src/anr/anr_runtime.mm hook/anr_metalfx.mm build/anr_helpers_ui_v2.metallib
-	mkdir -p build/anr_tools
-	$(CXX) $(CXXFLAGS) -Wextra -Werror -Wno-unused-parameter -fobjc-arc tests/anr/anr_live_test.mm src/anr/anr_live.mm src/anr/anr_runtime.mm hook/anr_metalfx.mm $(FRAMEWORKS) -framework MetalFX -framework QuartzCore -o $@
-
-build/anr_tools/anr_motion_test: tests/anr/anr_motion_test.mm src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_runtime.h src/anr/anr_runtime.mm hook/anr_metalfx.mm build/anr_helpers_ui_v2.metallib
-	mkdir -p build/anr_tools
-	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc tests/anr/anr_motion_test.mm src/anr/anr_live.mm src/anr/anr_runtime.mm hook/anr_metalfx.mm $(FRAMEWORKS) -framework MetalFX -o $@
-
-build/anr_tools/anr_ui_test: tests/anr/anr_ui_test.mm src/anr/anr_live.h build/anr_helpers_ui_v2.metallib
-	mkdir -p build/anr_tools
-	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc $< $(FRAMEWORKS) -o $@
-
-test-anr-motion: build/anr_tools/anr_motion_test
-	$< "$(CURDIR)" "$(ANR_RUNTIME)" classic
-	$< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
-
-test-anr-ui: build/anr_tools/anr_ui_test
-	$< "$(CURDIR)" classic
-	$< "$(CURDIR)" metal4
-
-test-anr-live: build/anr_tools/anr_live_test
-	$< "$(CURDIR)" "$(ANR_RUNTIME)" classic
-	$< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
-	ANR_TEST_HDR=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" classic
-	ANR_TEST_HDR=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
-
-test-anr-startup:
-	python3 -m unittest discover -s tests/anr -p test_anr_startup.py
-
-clean:
-	rm -f $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase $(BINDIR)/compare $(BINDIR)/bilin $(BINDIR)/bin2png
-	rm -f build/obj/fsr411_cli.o build/obj/fsr412_cli.o
-
-# Installer app (tools/installer): SwiftUI front end for crossover_fsr4.py.
-INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift,$(wildcard tools/installer/Sources/*.swift))
-INSTALLER_VERSION ?= dev
-
-installer:
-	python3 tools/installer/build_app.py $(INSTALLER_VERSION) --dmg
-
-test-installer:
-	mkdir -p build/tests
-	xcrun swiftc -swift-version 6 -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test
-	build/tests/installer_test
-	python3 tests/installer/check_strings.py
+test-fsr411-live-simd: build/tests/fsr411_live_regions_test
+	FSR4_COMPILE=1 $< "$(CURDIR)" simd classic switch
+	FSR4_COMPILE=1 $< "$(CURDIR)" simd mtl4 switch
 
 # Run the signed-chroma regression before the remaining sequential GPU suites.
 test-fsr411-gpu: test-fsr411-chroma
@@ -470,4 +363,55 @@ test-fsr411-gpu: test-fsr411-chroma
 test-fsr411-chroma:
 	python3 tests/fsr411/runners/run_fsr411_chroma.py
 
-.PHONY: all clean test test-gpu test-input test-settings test-fsr411-math test-fsr411-layout test-installer build-fsr411-tests test-fsr411-gpu test-fsr411-native test-fsr411-runtime test-fsr411-scalar test-fsr411-simd test-fsr411-lossy test-fsr411-autoexposure test-fsr411-cadence test-fsr411-live test-fsr411-cli test-fsr411-snapshot test-fsr411-reset test-fsr411-cache test-fsr411-cache-gpu test-fsr411-quantize test-fsr411-chroma test-fsr411-simd-quantize test-fsr411-mpp-policy test-fsr411-mpp-fast bench-fsr-m5 test-fsr411-simd-winograd bench-fsr-pre-m5 test-fsr411-simd-lossy412 test-fsr-pre-m5 test-fsr411-live-simd test-fsr412-optimization test-fsr412-simd test-fsr412-options test-fsr412-neural-tiles test-fsr412-lossy test-fsr41x-rg-gpu test-fsr412-new-look bench-fsr412-modes test-fsr4-panel-settings test-fsr4-panel-ui test-netal-input netal-source-check test-anr-input test-anr-live test-anr-ui test-anr-motion test-anr-startup lite-lossy-weights lossy2-weights installer test-installer
+.PHONY: all bench-fsr-m5 bench-fsr-pre-m5 bench-fsr412-modes build-fsr411-tests lite-lossy-weights lossy2-weights test test-fsr-pre-m5 test-fsr411-autoexposure test-fsr411-cache test-fsr411-cache-gpu test-fsr411-cadence test-fsr411-chroma test-fsr411-cli test-fsr411-gpu test-fsr411-layout test-fsr411-live test-fsr411-live-simd test-fsr411-lossy test-fsr411-math test-fsr411-mpp-fast test-fsr411-mpp-policy test-fsr411-native test-fsr411-quantize test-fsr411-reset test-fsr411-runtime test-fsr411-scalar test-fsr411-simd test-fsr411-simd-lossy412 test-fsr411-simd-quantize test-fsr411-simd-winograd test-fsr411-snapshot test-fsr412-lossy test-fsr412-neural-tiles test-fsr412-new-look test-fsr412-optimization test-fsr412-options test-fsr412-simd test-fsr41x-rg test-fsr41x-rg-gpu test-gpu test-input
+
+.PHONY: plugins
+plugins:
+	python3 tools/plugins/build.py
+
+build/tests/plugin_smoke: tests/plugins/smoke.mm src/plugins/FSR4Packing.h src/fsr41x/fsr41x_reduced_grid.h tools/bench/bench_gpu.h $(wildcard third_party/mfxswitch/src/runtime/*.h) src/fsr41x/fsr411_model.h Makefile
+	mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fobjc-arc -Ithird_party/mfxswitch/src/runtime -Itools/bench $< $(FRAMEWORKS) -framework MetalFX -o $@
+
+.PHONY: test-plugins test-plugins-gpu
+test-plugins: plugins build/tests/plugin_smoke
+	build/tests/plugin_smoke
+
+test-plugins-gpu: plugins build/tests/plugin_smoke
+	build/tests/plugin_smoke --gpu
+
+.PHONY: plugins-lite plugins-all test-plugins-lite test-plugins-lite-gpu
+plugins-lite:
+	python3 tools/plugins/build.py --lite
+
+plugins-all: plugins plugins-lite
+
+.PHONY: test-plugins-1440p
+test-plugins-1440p: plugins-all build/tests/plugin_smoke
+	build/tests/plugin_smoke --gpu --1440p
+	build/tests/plugin_smoke --gpu --1440p --lite
+
+.PHONY: plugin-appcasts test-plugin-appcasts
+SPARKLE_BIN ?= build/sparkle/bin
+plugin-appcasts: plugins-all
+	python3 tools/plugins/appcast.py --sparkle-bin "$(SPARKLE_BIN)"
+	$(MAKE) test-plugin-appcasts
+
+test-plugin-appcasts:
+	python3 tests/plugins/appcast.py
+
+test-plugins-lite: plugins-lite build/tests/plugin_smoke
+	build/tests/plugin_smoke --lite
+
+test-plugins-lite-gpu: plugins-lite build/tests/plugin_smoke
+	build/tests/plugin_smoke --lite --gpu
+
+# Run the memory-intensive 8K checks separately from the 1080p smoke tests.
+.PHONY: test-plugins-8k test-plugins-lite-8k
+test-plugins-8k: plugins build/tests/plugin_smoke
+	build/tests/plugin_smoke --gpu --8k
+	build/tests/plugin_smoke --gpu --8k --ultra
+
+test-plugins-lite-8k: plugins-lite build/tests/plugin_smoke
+	build/tests/plugin_smoke --lite --gpu --8k
+	build/tests/plugin_smoke --lite --gpu --8k --ultra

@@ -1,232 +1,95 @@
-# fsr4-mac
+# fsr4-mfxplugin
 
-`FSR4-MAC  /  NATIVE METAL  /  APPLE SILICON  /  v4.7`
+Metal upscaling core for FSR 4.1.1 Full and 4.1.2 Lite, including reduced-grid rendering and MPP and SIMD kernels. Each model has a standard and a reduced-grid (RG) MFXSwitch plugin.
 
-AMD **FSR 4.1.2 INT8 Lite** upscaling and **ANR frame generation**, running natively on Apple Silicon.
-Works as a standalone tool and inside games via CrossOver (**DLSS → FSR 4**).
+## Build and test
 
-![FSR 4 and ANR FG optimization timeline on Apple M5](docs/images/optimization-timeline.jpg)
+Use macOS 26 or later with Xcode and the Metal toolchain. The Python tests use NumPy.
 
-`12.7 → 1.75 ms  ·  7.3× faster upscaling  ·  −31% frame generation  ·  GPU time on a fanless M5, not game FPS`
+```sh
+make
+make test
+```
 
-Full numbers: [v4.7](docs/releases/v4.7.md) · [v4.6](docs/releases/v4.6.md) · [v4.5](docs/releases/v4.5.md) · [v4.4](docs/releases/v4.4.md) · [v4.3](docs/releases/v4.3.md) · [v4.2](docs/releases/v4.2.md) · [v4.0](docs/releases/v4.0.md) · [v3.0 model timings](docs/FSR_V3_BENCHMARKS.md) · [method](BENCHMARK.md)
+The default target builds `build/libFSR4.a`. Link it into a plugin with Foundation, Metal and the C++ standard library. The archive contains encoder code only. Model data and compiled shaders are separate resources. Live encoding expects prepared assets by default. The live test targets enable local shader compilation with `FSR4_COMPILE=1`.
 
----
+## Build the MFXSwitch plugins
 
-## 01 / Requirements
+Run `make plugins` for Full and Full RG on macOS 26 with Xcode and NumPy. After [importing Lite](#import-lite-shaders-and-weights), run `make plugins-lite` for Lite and Lite RG or `make plugins-all` for all four. The build generates shader graphs and dispatch manifests, then signs and verifies universal bundles for arm64 and x86_64.
 
-| | |
+Bundle IDs use the prefix `io.github.pikandchute.fsr4-mfxplugin.` followed by `full`, `fullrg`, `lite` or `literg`. The plugin API and Info.plist use the same ID.
+
+| Bundle | Model ID |
 | --- | --- |
-| **Mac** | Apple Silicon. Fastest on M5; M1-M4 use the `simd` backend, not benchmarked on those chips yet ([hardware](docs/HARDWARE.md)) |
-| **macOS** | 26+ with Xcode 26+ and the Metal Toolchain (macOS 27 SDK / Xcode 27 supported) |
-| **Tools** | Python 3 |
-| **Games** | CrossOver 24 or newer (26 supported) and Rosetta 2 |
+| `build/plugins/Full.mfxplugin` | `mfx.amd.fsr.4.1.1` |
+| `build/plugins/FullRG.mfxplugin` | `fsr.4.1.1.rg` |
+| `build/plugins/Lite.mfxplugin` | `mfx.amd.fsr.4.1.2` |
+| `build/plugins/LiteRG.mfxplugin` | `fsr.4.1.2.rg` |
 
----
+Install the desired bundles with a plugin-capable MFXSwitch provider. They use ad hoc signatures for local testing.
 
-## 02 / Install with the app
-
-1. Download **FSR4-Installer-v4.7.dmg** from the
-   [latest release](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos/releases/latest)
-   and drag **FSR4 Installer** to Applications.
-2. First launch: the app is not notarized. Open **System Settings → Privacy & Security → Open Anyway**
-   (or `xattr -dr com.apple.quarantine "/Applications/FSR4 Installer.app"`).
-3. The app checks Xcode, the Metal Toolchain, Rosetta and CrossOver and offers a button for anything missing.
-   CrossOver is found under any name; otherwise press **Choose…**.
-4. Quit the game and its bottle, pick the bottle and a mode, press **Install** (about a minute).
-   Start the game and turn on **DLSS**.
-
-![FSR4 Installer](docs/images/installer.png)
-
-> **What gets changed.** Files live in `~/Library/Application Support/fsr4-native-macos`.
-> CrossOver 24/25: `CrossOver.app` is never touched, the bottle points at a patched copy of D3DMetal.
-> CrossOver 26: the app patches `D3DMetal.framework/Versions/A/D3DMetal` in place, keeps the original as
-> `D3DMetal.fsr4-original` and may ask for **App Management**. **Remove…** restores everything.
-
-Step-by-step: [GUIDE.md](docs/GUIDE.md) (Russian) · [INSTALL.md](tools/crossover/INSTALL.md) (English)
-
----
-
-## 03 / Install from source
-
-```sh
-xcodebuild -downloadComponent MetalToolchain
-make -B
-python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
-python3 tools/crossover/crossover_fsr4.py install --panel --fsr-version 4.1.2 --profile int8-lite
-```
-
-- The model import is only needed for a clean checkout; release ZIP/DMG payloads already contain it.
-- The importer validates the DLL and its 27,392-byte Lite initializers **without executing** the Windows binary.
-- Output is byte-identical to the DLL's Lite shaders translated to Metal ([parity](docs/FSR412_DLL_PARITY.md)).
-- The install prints `D3DMetal: … (redirect)` on CrossOver 24/25 or `(in-place)` on 26.
-
-Undo the bottle change (on 26 this also restores the original D3DMetal):
-
-```sh
-python3 tools/crossover/crossover_fsr4.py restore --bottle "/path/to/cxbottle.conf"
-```
-
-More: [CrossOver details](docs/CROSSOVER.md)
-
----
-
-## 04 / The panel
-
-![FSR4 Panel](docs/images/panel-new-look.png)
-
-| Control | What it does |
-| --- | --- |
-| **Quality → Performance** | Picks a processing mode: Exact, Lossy, **Lite (default)**, Lite Lossy. Applies on release |
-| **Pixelization fix** | Separate checkbox and strength slider for Lite |
-| **Preserve fine details** | Default-on detail preservation (`new-look`) for thin lines and particles in full-grid Lite Lossy ([limits](docs/FSR412_NEW_LOOK.md)) |
-| **Fast Beta mode** | Opt-in Reduced-Grid Beta 3 for Lossy modes: FP16 history by default, optional 10-bit **Lower VRAM**, **Beta grid** (`Quality /2.5 · Auto · Fast /3.5 · Max /5`), **Frame skip** (`Off · 1 of 4 · 1 of 3 · 1 of 2`), **Skip quality** (`Auto · High · Fast`), dark-edge fix, any upscale ratio (including Native AA), display-res & jittered MVs, non-linear SDR, Lite Ultra Performance, and up to 5K |
-| **MetalFX · ANR 2x · ANR 3x** | Frame generation engine, switchable live |
-| **VSync** (`Game · Force On · Force Off`) | Overrides macOS `CAMetalLayer.displaySyncEnabled` live (useful when DLSS FG disables VSync in-game) |
-| **FPS limit** (`Off · Auto VRR · 60 · 90 · 120`) | Precision frame pacer before `nextDrawable`; **Auto VRR** caps just below display refresh (116 on 120 Hz ProMotion, 138 on 144 Hz FreeSync, 58 on 60 Hz) and engages VSync across 1x/2x/3x FG |
-| **Force 16x anisotropic filtering** | Boosts 3D mipmapped texture samplers to 16x AF for sharper distant textures |
-
-- This is **not a resolution preset**: render and output resolution stay the same.
-- Switching can stutter for a moment while shaders build and history resets.
-- Optional modes appear only when their data is installed. Lossy Tiled is CLI-only now.
-
----
-
-## 05 / ANR frame generation `experimental`
-
-A native Metal ANR runtime replaces the **MetalFX FG that D3DMetal uses for DLSS FG**.
-Turn on DLSS Frame Generation in the game.
-
-| | |
-| --- | --- |
-| **Model** | FG-V.B20 (`fsr4_anr_runtime_v2`); legacy FG-V.B14 still works for 2x |
-| **Resolution** | Any size from `640x360` to `7680x4320`, including `1710x1073` |
-| **Color** | Native `srgb8`, `pq10`, `scrgb16`, no round-trip conversion |
-| **Modes** | `ANR 2x` and `ANR 3x` (`t=1/3` and `t=2/3` from one pair pass) |
-| **M5 cost** | **2.82 ms** in 2x, **4.22 ms** in 3x (1080p PQ10, cool ABBA; post-v4.3 kernels: MPP NAX `conv_fuse_packed_m1` −62%..−70%, `occl_flags` −15%..−16%, `conv_packed_m1` −10%, `reverse_gather` −8%) |
-
-```sh
-python3 tools/anr/prepare.py --addon /path/to/anr-fg-V.B20-addon.zip --output build/anr_runtime_v20
-```
-
-ANR weights and compiled shaders stay local under `build/` and are never distributed.
-Live ANR now allocates depth/motion scratch lazily, uses render-sized `anr_import_dm` on exact 1:1/2:1 ratios (opt-in `FSR4_ANR_NATIVE_DM=1` for arbitrary ratios, `FSR4_ANR_WAVE_SCHEDULE=1` for opt-in wave reordering), and FSR 4.1.1/4.1.2 elide dead `pad*` dispatches on fully native graphs (`FSR4_SKIP_NATIVE_PAD=0` to disable), coalesce barriers, skip neutral `{1,1}` exposure passes, and deduplicate POST exposure loads.
-3x pacing in arbitrary games is still experimental. [Setup, cost and limits](docs/ANR_RESEARCH.md)
-
----
-
-## 06 / Standalone run
-
-```sh
-tools/bin/gen_testcase testcases/quality411 quality 1280 720 1920 1080 8
-tools/bin/fsr4mac testcases/quality411 out/lite --fsr-version 4.1.2 --profile int8-lite
-tools/bin/fsr4mac testcases/quality411 out/bench --fsr-version 4.1.2 --profile int8-lite --bench 10
-```
-
-Output: PNG previews, RGBA16F `.bin` files and `run.json`.
-
-| Profile | Version | Notes |
-| --- | --- | --- |
-| `int8-lite` | 4.1.2 | Default |
-| `int8-lite-lossy` | 4.1.2 | Full-grid Nov 22 + `new-look` by default (`make lite-lossy-weights`, [details](docs/FSR412_LOSSY.md)); opt-in Reduced-Grid Beta 2 (`Fast Beta mode` / `--reduced-grid`) runs on base weights |
-| `int8-lite-lossy-tiled` | 4.1.2 | Experimental, CLI-only |
-| `lossy2` | 4.1.1 | Full-grid Nov 22 by default (`make lossy2-weights`, [details](docs/FSR411_LOSSY2.md)); opt-in Reduced-Grid Beta 2 (`Fast Beta mode` / `--reduced-grid`) runs on base weights |
-| `exact-fast` / `exact` | 4.1.1 | `exact` is the bit-exact reference |
-
-- Optional weights are fetched from pinned upstream releases into `build/`; GPL-trained data is not part of this MIT repository.
-- `--temporal-quality 1` enables fine motion and persistent-change repairs for `lossy2`; `2` adds fast Wave32 notes.
-
----
+Standard Full and Lite support outputs up to **7680×4320**. The runtime selects the 4320 tier when the output exceeds 3840 pixels wide or 2160 pixels high, including 5120×1440 and 5120×2880. The tier reuses the existing normal and Ultra Performance weights. RG bundles keep their smaller network tiers and their existing output limits.
 
 ### M5 Quality shaders
 
 Full Exact Fast, Lite and their Reduced Grid paths build [PR #46](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos/pull/46) kernels automatically for eligible 1080 and 2160 cache tiers. Run `make fsr41-quality` to prebuild both tiers, native weights and RG heads after importing Lite. On-demand builds use the same compilers.
 
-The M5 path uses wide tensor PRE, specialized Lite RG PRE and wide POST for standard models. It requires linear color, manual exposure, reversed depth and non-jittered render-resolution motion vectors. The runtime checks hardware, tensor layout and frame geometry. Portable kernels remain available. RG defaults to FP16 history, nine history taps and no frame skipping. Explicit lower-VRAM settings still select 10-bit history.
+The M5 path uses wide tensor PRE, specialized Lite RG PRE and wide POST for standard models. It requires linear color, manual exposure, reversed depth and non-jittered render-resolution motion vectors. The runtime checks hardware, tensor layout and frame geometry. Portable kernels remain available. RG defaults to FP16 history, nine history taps and no frame skipping. Standalone live builds support `FSR4_LOSSY_FAST_HISTORY=1` for 10-bit history. Plugins ignore process-wide overrides and select MPP on supported M5 hardware or SIMD on earlier Apple GPUs.
 
 Full RG skips unused reprojection and shares an 18×18 depth tile when the render and network grids match. Both RG models compute inline color bounds in half precision. Standard Lite and 1080-tier Full can read eligible Depth32Float inputs directly. For Lite with auto-exposure, the build also includes inline color conversion for Quality and Native AA. See the [paired M5 measurements](docs/benchmarks/m5-pr46-retests.md).
 
 Use `--stock-shaders` with either shader compiler in a separate build directory to measure the portable PRE and original POST on the same MPP network. Tensor accumulation and filter rounding can change pixels and temporal history.
 
-## 07 / Tests
+### Sparkle updates
+
+Build 3 introduces a separate [Sparkle feed](https://sparkle-project.org/documentation/publishing/) for Full, FullRG, Lite and LiteRG. The manager handles update checks and consent. The plugins keep ABI 1 and do not load Sparkle into games. Use a manager with MFXSwitch feed support. Older installations need a one-time manual upgrade or a manager release that bundles the new plugins. A manual override takes precedence over a bundled plugin. Restart running games after updating.
+
+Enter `https://github.com/pikandchute/fsr4-mfxplugin` in OmniScale to discover plugins in the latest stable release, or paste a feed URL directly. Each signed plugin pins its own `https://github.com/pikandchute/fsr4-mfxplugin/releases/latest/download/<name>.mfxplugin.xml` feed and the project's Ed25519 public key. Each feed references a fixed, versioned ZIP. Test-only plugin IDs do not advertise an update feed. Development builds using the previous feed names require a one-time manual reinstall.
+
+#### Publisher workflow
+
+1. Set `BUILD` in [appcast.py](tools/plugins/appcast.py) to a strictly higher number for each release. It controls all four bundle versions and the `plugins-<BUILD>` GitHub tag. The FSR model version stays separate.
+2. Use the official [Sparkle 2.11 or later tools](https://github.com/sparkle-project/Sparkle/releases) on the signing Mac. The Keychain account is `io.github.pikandchute.fsr4-mfxplugin`. Keep the private key backed up securely outside the checkout. Ordinary plugin builds only need the public key. A new key or feed requires a manual upgrade.
+3. With the Lite inputs imported, run `make plugin-appcasts SPARKLE_BIN=/path/to/Sparkle/bin`. This builds the universal plugins and stages four ZIPs and four XML feeds in `dist/plugins-<BUILD>/`. It refuses to overwrite a staged release. Run `make test-plugin-appcasts` to repeat verification offline using CryptoKit and macOS code signing.
+4. Create a draft GitHub release with the versioned tag. Upload the four ZIPs first and then the four `.mfxplugin.xml` feeds, preserving filenames and bytes. For example, build 5 uses tag `plugins-5`, archive `Full-5.zip` and feed `Full.mfxplugin.xml`. Publish the complete release as **Latest**. Mark beta releases as prereleases. Keep old ZIPs available and include every supported feed in each stable release, even for unchanged plugins. The build commands do not publish anything.
+
+### Runtime weights
+
+The provider supplies the normal and Ultra Performance initializers from the [FSR 4 manifest inputs](src/fsr41x/fsr4_weights.json). Standard and RG use the same two files for each family. Each plugin verifies both sizes and SHA-256 digests before accepting the provider. Missing or corrupt weights prevent loading and can be retried after the store is repaired.
+
+On first successful load, each plugin packs both presets in memory, including SIMD Winograd coefficients and reduced-grid heads. Both families reconstruct their M5 projection and POST tables from provider weights. Scalers share those immutable results within the plugin. Session setup builds the tier-specific parameters and verifies the packed data against the dispatch manifest. No Python, disk cache or weight-store writes are needed in the game.
+
+The build still runs the offline reference generators to derive dispatch layouts and expected hashes. The plugin bundles contain shader sources, metadata and notices. Initializers, packed coefficient files, scalar neural shaders and binary tables stay outside the bundles.
+
+For provider integration tests, `python3 tools/plugins/build.py --fixture --output build/test-plugins` gives Full a test-only ID. The [plugin ABI headers](third_party/mfxswitch) come from [MFXSwitch b3ed54c](https://github.com/mfxswitch/mfxswitch/tree/b3ed54cf2ee16d6e5c9b38109edf554e23a2519d).
+
+Run `make test-plugins` (Full) or `make test-plugins-lite` (Lite) to build and load each pair together, compare runtime packing against the reference digests for both presets at every packaged tier, and check handling of missing or corrupt weights and incomplete frames. Use `make test-plugins-gpu` or `make test-plugins-lite-gpu` on a Metal-capable Mac to also render 720p input at 1080p and verify temporal history and reset for each model. Run `make test-plugins-1440p` for all four plugins at 1706×960 input and 2560×1440 output. The tests read Full initializers from `third_party/fsr411` and Lite initializers from `build/fsr412_model`. They leave the provider's plugin store untouched.
+
+Run `make test-plugins-8k` or `make test-plugins-lite-8k` to check standard 7680×4320 output with 3840×2160 input (normal weights) and 2560×1440 input (Ultra Performance). These GPU tests read back full frames and require several gigabytes of available memory.
+
+## Import Lite shaders and weights
+
+A fresh Lite build needs both initializer files and the translated shader streams. Import them from the supported Vulkan DLL once per checkout.
 
 ```sh
-make test                   # includes the installer app tests
-make test-fsr4-panel-ui     # native AppKit clicks/layout, needs a GUI session
-make build-fsr411-tests
-make test-fsr411-gpu
-make test-fsr412-optimization
-make test-fsr412-lossy      # normal/partial, native/scalar/SIMD, Metal 3/4
-make test-fsr41x-rg-gpu     # reduced-grid MPP/SIMD/Scalar parity, skip, fallback, Metal 3/4
-make test-fsr411-mpp-fast   # GPU-probed M5 kernels and forced fallback
-make test-fsr-pre-m5        # forced SIMD and exact Winograd
+python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 ```
 
-Installer app and DMG: `make installer INSTALLER_VERSION=v4.6`
+For initializers alone, omit `--with-shaders`. The importer also accepts the supported `amdxcffx64.dll` for that operation. It verifies the DLL digest, reads the file as data and writes to the ignored `build/fsr412_model/` directory. Neither Full bundle includes these Lite assets.
 
----
+## Encode a frame
 
-## 08 / Repository map
+Use [fsr4_live.h](src/live/fsr4_live.h) to configure one library instance per plugin before rendering. Call `fsr4_live_set_resources` with the resource root and optional build directory, select the profile with `fsr4_live_set_profile`, and enable reduced grid with `fsr4_live_set_lossy_grid(1)` for profile 4 or 7. Finish configuration before starting concurrent encodes.
 
-| Path | Contents |
-| --- | --- |
-| `src/common/` | Shared device, backend and input helpers |
-| `src/live/` | Live-game hook layer and panel |
-| `src/fsr41x/` | FSR 4.1.1 / 4.1.2 runtimes and Metal kernels ([runtime](src/fsr41x/fsr411_runtime.h), [session](src/fsr41x/fsr412_session.inc)) |
-| `src/fsr402/` | Legacy FSR 4.0.2 runtime |
-| `src/anr/` | Experimental ANR frame generation |
-| `src/netal/` · `src/cli/` | Netal input layer · standalone CLI binaries |
-| `hook/` | MetalFX interception ([fsr4_metalfx.m](hook/fsr4_metalfx.m)) |
-| `tools/` | Per-model importers and weight pipelines, CrossOver, installer, bench, diagnostics |
-| `tests/` | Mirrors the `src/` split |
-| `build/` · `dist/` | Generated: binaries, shader caches, weights · live hook, releases |
+Pass a validated `Fsr4LiveFrameV2` to `fsr4_encode_live_frame_v2`. The caller owns command buffer submission. Use a stable owner per scaler, invalidate its history on a skipped frame, and release the owner when the scaler is destroyed.
 
----
+## Development tools
 
-## 09 / Documentation
+- `make test-fsr411-live` exercises Full on Apple GPU family 10 with classic Metal and Metal 4. `make test-fsr411-live-simd` exercises the SIMD path.
+- `make test-fsr411-cli` builds the optional recording runner and checks frame output. See [test data](TESTDATA.md).
+- Lite tests that need model data require a local import with [import_model.py](tools/fsr412/import_model.py). Some GPU tests require additional trained weights.
+- [Historical engineering notes](docs/) include measurements from the upstream application. Application-specific setup and commands there refer to the original project.
 
-| Release notes | |
-| --- | --- |
-| **v4.6** Reduced-Grid Beta 3 (edge fix, any ratio, display/jittered MV, /5 grid) | [docs/releases/v4.6.md](docs/releases/v4.6.md) |
-| **v4.5** Reduced-Grid Beta 2, simplified FSR4 Panel & ANR live/accuracy fixes | [docs/releases/v4.5.md](docs/releases/v4.5.md) |
-| **v4.4** Reduced-Grid Lossy (default for Lossy modes), ANR NAX & FSR 4.1.x speedups | [docs/releases/v4.4.md](docs/releases/v4.4.md) |
-| **v4.3** ANR FG-V.B20 1440p atomic-max & shader speedups, FSR 4.1.2 optimizations | [docs/releases/v4.3.md](docs/releases/v4.3.md) |
-| **v4.2** ANR kernel/runtime and FSR 4.1.2 PRE/POST speedups | [docs/releases/v4.2.md](docs/releases/v4.2.md) |
-| **v4.1** ANR FG-V.B20, 3x frame generation, M5 MPP | [docs/releases/v4.1.md](docs/releases/v4.1.md) |
-| **v4.0** Faster Lite Lossy, wider Winograd, MPP fast paths | [docs/releases/v4.0.md](docs/releases/v4.0.md) |
-| **v3.3** Lossy weights and macOS 27 hook fix | [docs/releases/v3.3.md](docs/releases/v3.3.md) |
-| **v3.2** Hook startup fix and experimental new-look | [docs/releases/v3.2.md](docs/releases/v3.2.md) |
-| **v3.0** Quality/performance panel | [docs/releases/v3.0.md](docs/releases/v3.0.md) |
-| All releases | [CHANGELOG.md](CHANGELOG.md) |
+## Origins
 
-| Performance | |
-| --- | --- |
-| Heat-aware 1080p/1440p model timings | [FSR_V3_BENCHMARKS.md](docs/FSR_V3_BENCHMARKS.md) |
-| M5 INT8 register chains | [FSR_M5_INT8_OPTIMIZATION.md](docs/FSR_M5_INT8_OPTIMIZATION.md) |
-| Pre-M5 SIMD and exact Winograd | [FSR_PRE_M5_OPTIMIZATION.md](docs/FSR_PRE_M5_OPTIMIZATION.md) |
-| Memory optimization and timing limits | [FSR411_MEMORY_OPTIMIZATION.md](docs/FSR411_MEMORY_OPTIMIZATION.md) |
-| Performance and validation | [FSR411_PERFORMANCE.md](docs/FSR411_PERFORMANCE.md) |
-| Benchmark method · GPU profiling | [BENCHMARK.md](BENCHMARK.md) · [FSR411_PROFILING.md](docs/FSR411_PROFILING.md) |
-
-| Models and internals | |
-| --- | --- |
-| Lite image quality update | [FSR411_QUALITY_UPDATE.md](docs/FSR411_QUALITY_UPDATE.md) |
-| FSR 4.1.2 Lossy (formerly Lite 2) | [FSR411_LOSSY2.md](docs/FSR411_LOSSY2.md) |
-| Lite Lossy, tiled inference, temporal repairs | [FSR412_LOSSY.md](docs/FSR412_LOSSY.md) |
-| Experimental new-look | [FSR412_NEW_LOOK.md](docs/FSR412_NEW_LOOK.md) |
-| Original-shader oracle, geometry, POST CNB | [FSR412_UPSTREAM_ORACLE.md](docs/FSR412_UPSTREAM_ORACLE.md) |
-| ANR FG / MetalFX replacement | [ANR_RESEARCH.md](docs/ANR_RESEARCH.md) |
-| Input format · status and limits | [FSR411_INPUT_CONTRACT.md](docs/FSR411_INPUT_CONTRACT.md) · [STATE.md](docs/STATE.md) |
-| Model sources | [third_party/fsr411/README.md](third_party/fsr411/README.md) |
-| Old FSR 4.0.2 model | [architecture](docs/FSR402_ARCHITECTURE.md) · [guide](docs/GUIDE_FSR402.md) |
-
----
-
-`CREDITS`
-
-The Lossy network keeps the numerical policy of the
-[FSR 4 performance project](https://github.com/zgauthier2000/fsr4-shader-performance-overrides)
-(release `dll-2026-10-07`), implemented independently on MIT sources. Temporal fixes through October 14,
-the October 15 dark-band guard and the October 29 depth-edge clamp keep thin detail and update effects
-without motion vectors; a separate PRE for reused frames removes unused network-input work
-([measurements](docs/FSR411_QUALITY_UPDATE.md)).
+Based on [fsr4-native-macos](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos), including [Full and Lite optimizations](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos/pull/46) and Mikhail Motyzhenkov’s pre-M5 SIMD improvements. See the upstream notices in [third_party](third_party/).

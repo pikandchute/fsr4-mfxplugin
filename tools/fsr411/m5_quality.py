@@ -63,9 +63,12 @@ def specialize_pre(wide, kernels, lite, *, direct_depth=False):
         text = full_rg_projection(text)
     src.write_text(text)
     air, lib = src.with_suffix(".air"), src.with_suffix(".metallib")
-    subprocess.run(["xcrun", "metal", "-std=metal4.0", "-O3", *entry.get("metal_math_flags", []),
-                    "-Wno-unused-variable", "-c", src, "-o", air], check=True)
-    subprocess.run(["xcrun", "metallib", air, "-o", lib], check=True)
+    if entry["library"].endswith(".metal"):
+        lib = src
+    else:
+        subprocess.run(["xcrun", "metal", "-std=metal4.0", "-O3", *entry.get("metal_math_flags", []),
+                        "-Wno-unused-variable", "-c", src, "-o", air], check=True)
+        subprocess.run(["xcrun", "metallib", air, "-o", lib], check=True)
     if direct_depth:
         entry["stage" if lite else "name"] = name
     else:

@@ -257,10 +257,13 @@ def stage(base, output):
         src = cache / 'post_wide.metal'
         lib = cache / 'post_wide.metallib'
         src.write_text(source + PROBE)
-        subprocess.run(['xcrun', 'metal', '-std=metal4.0', '-O3', *entry.get('metal_math_flags', []),
-                        '-Wno-unused-variable', '-Wno-unused-const-variable', f'-fmodules-cache-path={tmp}/modules',
-                        '-c', src, '-o', src.with_suffix('.air')], check=True)
-        subprocess.run(['xcrun', 'metallib', src.with_suffix('.air'), '-o', lib], check=True)
+        if entry['library'].endswith('.metal'):
+            lib = src
+        else:
+            subprocess.run(['xcrun', 'metal', '-std=metal4.0', '-O3', *entry.get('metal_math_flags', []),
+                            '-Wno-unused-variable', '-Wno-unused-const-variable', f'-fmodules-cache-path={tmp}/modules',
+                            '-c', src, '-o', src.with_suffix('.air')], check=True)
+            subprocess.run(['xcrun', 'metallib', src.with_suffix('.air'), '-o', lib], check=True)
         (cache / 'post_wide.bin').write_bytes(table)
         entry.update(library=lib.name, literal_tables='post_wide.bin',
                      literal_tables_sha256=hashlib.sha256(table).hexdigest(),

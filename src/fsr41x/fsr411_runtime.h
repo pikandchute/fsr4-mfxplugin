@@ -6,6 +6,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <CommonCrypto/CommonDigest.h>
+#include "fsr4_resources.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -24,6 +25,9 @@
 #include "fsr411_scratch_layout.h"
 #include "fsr412_neural_tile.h"
 #include "fsr41x_reduced_grid.h"
+#ifdef FSR4_UPSCALER_PLUGIN
+#include "../plugins/FSR4Packing.h"
+#endif
 
 namespace fsr411 {
 
@@ -67,8 +71,7 @@ inline bool parse_profile(const std::string &name, Profile &p) {
     else return false;
     return true;
 }
-// Live settings encoding (panel.conf, fsr4_live_get_profile): 0/1 keep their
-// original meaning so older settings files still load.
+// Map live Full profiles to their corresponding runtime options.
 inline Profile profile_from_int(int v) { return v==1?Profile::Lossy:v==2?Profile::ExactFast:v==4?Profile::Lossy2:Profile::Exact; }
 // Synchronous, opt-in CLI instrumentation. A profiler may replace the classic
 // compute encoder to attach stage-boundary counters. Ordinary/live encodes do
@@ -194,6 +197,9 @@ inline bool shader_bundle_files_ready(const std::string &directory) {
     for(NSString *name in entries) {
         if ([name isEqualToString:@"post_mpp"] || [name isEqualToString:@"post_wide"]) continue;
         NSDictionary *entry=entries[name];
+#ifdef FSR4_UPSCALER_PLUGIN
+        if ([name hasPrefix:@"pass"] && [entry[@"native"] boolValue]) continue;
+#endif
         if(![entry isKindOfClass:[NSDictionary class]] || !readyFile(entry[@"library"]) ||
            ![entry[@"entry"] isKindOfClass:[NSString class]] || ![entry[@"entry"] length]) return false;
         NSArray *wg=entry[@"wgsize"];
@@ -210,6 +216,9 @@ inline bool shader_bundle_files_ready(const std::string &directory) {
                 needsTables |= [kind isEqual:@"buffers"] && [binding[1] isEqual:@"Fsr411Tables"];
             }
         }
+#ifdef FSR4_UPSCALER_PLUGIN
+        if ([name hasPrefix:@"post"] && [entry[@"runtime_post"] boolValue]) continue;
+#endif
         if((needsTables || entry[@"literal_tables"]) && !readyFile(entry[@"literal_tables"])) return false;
     }
     return true;
@@ -395,6 +404,7 @@ class Runtime {
 public:
     Runtime(id<MTLDevice> dev, const std::string &root, const std::string &buildDir)
         : device_(dev), root_(root), buildDir_(buildDir),
+          sourceBundle_([NSFileManager.defaultManager fileExistsAtPath:ns(buildDir+"/runtime-msl-v1")]),
           supportsApple10_(dev && [dev supportsFamily:static_cast<MTLGPUFamily>(1010)]) {}
 
     bool copy_output(id cb, View &lifetime, id<MTLTexture> source, Fsr4InputRect sourceRect,
@@ -464,7 +474,13 @@ public:
                 netOpts.ultraPerformance = rgGeom.ultraPerformance;
             }
         }
-        const Options &options = requested.reducedGrid.enabled ? netOpts : requested;
+        // A distributed MSL bundle is read-only. Never spawn build tools in
+        // the host game, even if a requested shader variant is missing.
+        if (sourceBundle_) {
+            if (!requested.reducedGrid.enabled) netOpts = requested;
+            netOpts.allowCompile = false;
+        }
+        const Options &options = (sourceBundle_ || requested.reducedGrid.enabled) ? netOpts : requested;
         const uint32_t netWidth = rgGeom.active ? rgGeom.iw : p.alignedUW;
         const uint32_t netHeight = rgGeom.active ? rgGeom.ih : p.alignedUH;
         const int tier = options.tier ? options.tier : required_tier(netWidth, netHeight);
@@ -970,6 +986,15 @@ private:
     static_assert(kSnapshot + 768 + sizeof(RegionConstants) < FrameSlot::kDone, "snapshot constant region overflow");
     id<MTLDevice> device_;
     std::string root_, buildDir_;
+#if defined(FSR4_UPSCALER_PLUGIN)
+    static constexpr const char *shaderPath = "/Shaders/";
+    static constexpr const char *modelHeader = "/Shaders/fsr411_model.h";
+    std::string modelDirectory() const { return root_ + "/Models"; }
+#else
+    static constexpr const char *shaderPath = "/src/fsr41x/shaders/";
+    static constexpr const char *modelHeader = "/src/fsr41x/fsr411_model.h";
+    const std::string &modelDirectory() const { return buildDir_; }
+#endif
     std::map<std::string,std::unique_ptr<Session>> sessions_;
     std::map<std::string,id<MTLComputePipelineState>> helpers_;
     id<MTLLibrary> rgLib_ = nil;
@@ -987,6 +1012,7 @@ private:
     int mppEnabled_ = -1;
     std::map<std::pair<int,bool>,uint32_t> mppVerified_; // tiled no-compile source may be an older revision
     bool simdFailed_ = false;
+    const bool sourceBundle_;
     bool supportsApple10_ = false;
     static bool enabled_by_default(const char *key) {
         const char *value = std::getenv(key);
@@ -1321,7 +1347,7 @@ private:
     bool ensure_helpers(std::string &error) {
         if (!helpers_.empty()) return true;
         NSError *e=nil;
-        NSString *source=[NSString stringWithContentsOfFile:ns(root_+"/src/fsr41x/shaders/fsr411_helpers.metal") encoding:NSUTF8StringEncoding error:&e];
+        NSString *source=[NSString stringWithContentsOfFile:ns(root_+shaderPath+"fsr411_helpers.metal") encoding:NSUTF8StringEncoding error:&e];
         if (!source) { error=metal_error(e); return false; }
         MTLCompileOptions *co=[MTLCompileOptions new]; co.languageVersion=MTLLanguageVersion2_3;
         id<MTLLibrary> lib=[device_ newLibraryWithSource:source options:co error:&e];
@@ -1353,7 +1379,7 @@ private:
     bool ensure_rg_library(std::string &error) {
         if (rgLib_) return true;
         NSError *detail = nil;
-        NSString *path = ns(root_ + "/src/fsr41x/shaders/fsr41x_reduced_grid.metal");
+        NSString *path = ns(root_ + shaderPath + "fsr41x_reduced_grid.metal");
         NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&detail];
         MTLCompileOptions *compile = [MTLCompileOptions new];
         compile.languageVersion = MTLLanguageVersion2_3;
@@ -1396,7 +1422,7 @@ private:
 
     bool create_rg_mpp_pipeline() {
         NSError *detail = nil;
-        NSString *path = ns(root_ + "/src/fsr41x/shaders/fsr41x_rg_heads_mpp.metal");
+        NSString *path = ns(root_ + shaderPath + "fsr41x_rg_heads_mpp.metal");
         NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&detail];
         MTLCompileOptions *compile = [MTLCompileOptions new];
         compile.languageVersion = MTLLanguageVersion4_0;
@@ -1475,9 +1501,14 @@ private:
     id<MTLBuffer> ensure_rg_heads_table(bool modelLite, bool ultraPerformance, bool allowCompile, std::string &error) {
         auto &table = rgHeadsTables_[(modelLite ? 2u : 0u) | (ultraPerformance ? 1u : 0u)];
         if (table) return table;
+#ifdef FSR4_UPSCALER_PLUGIN
+        const auto &heads = fsr4_plugin::model(ultraPerformance).heads;
+        table = [device_ newBufferWithBytes:&heads length:sizeof(heads) options:MTLResourceStorageModeShared];
+        if (!table) error = "cannot allocate reduced-grid heads table";
+#else
         const std::string model = modelLite ? "lite" : "full";
         const std::string preset = ultraPerformance ? "ultraperformance" : "normal";
-        NSString *path = ns(buildDir_ + "/rg_heads_" + model + "_" + preset + ".bin");
+        NSString *path = ns(modelDirectory() + "/rg_heads_" + model + "_" + preset + ".bin");
         if (![NSFileManager.defaultManager fileExistsAtPath:path] && allowCompile) {
             if (!run(@[@"python3", ns(root_ + "/tools/fsr412/rg_heads_weights.py"), @"--model", ns(model),
                        @"--preset", ns(preset), @"--output", path, @"--root", ns(root_)], error)) return nil;
@@ -1489,9 +1520,14 @@ private:
         }
         table = [device_ newBufferWithBytes:bytes.bytes length:bytes.length options:MTLResourceStorageModeShared];
         if (!table) error = "cannot allocate reduced-grid heads table: " + utf8(path);
+#endif
         return table;
     }
     bool run(NSArray<NSString *> *args, std::string &error) {
+#if defined(FSR4_UPSCALER_PLUGIN)
+        error = "Missing bundled FSR 4 shaders. Offline compilation is unavailable in this build.";
+        return false;
+#else
         // Keep stderr in a file: waiting with unread pipes can deadlock a cold
         // shader build. The executable and every argument are passed directly.
         NSString *log=[NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID].UUIDString stringByAppendingString:@"-fsr411.log"]];
@@ -1514,6 +1550,7 @@ private:
         fsr4_logf("4.1.1 prepare complete cpuMs=%.3f",([NSDate timeIntervalSinceReferenceDate]-started)*1000);
         [[NSFileManager defaultManager] removeItemAtPath:log error:nil];
         return true;
+#endif
     }
     NSDictionary *json(const std::string &path, std::string &error) {
         NSError *e=nil; NSData *data=[NSData dataWithContentsOfFile:ns(path) options:0 error:&e];
@@ -1551,7 +1588,7 @@ private:
 
     bool load_native(Session &s, bool compile, Kernels kind, std::string &error) {
         const bool useMpp=kind==Kernels::Mpp, useSimd=kind==Kernels::Simd;
-        const std::string dir=buildDir_+(s.modelLite?"/fsr412_native_":"/fsr411_native_")+std::to_string(s.tier)+(s.ultraPerformance?"_ultraperformance":"")
+        const std::string dir=modelDirectory()+(s.modelLite?"/fsr412_native_":"/fsr411_native_")+std::to_string(s.tier)+(s.ultraPerformance?"_ultraperformance":"")
             +(s.profile==Profile::Lossy || s.profile==Profile::Int8LiteLossy?"_lossy":s.profile==Profile::Lossy2?"_lossy2":"");
         // ExactFast differs only in PRE/POST math and shares Exact's network.
         if (compile && s.modelLite) {
@@ -1576,8 +1613,20 @@ private:
            ![manifest[@"initializer_sha256"] isEqual:ns(sha256_bytes(s.initializer.contents,s.initializer.length))])) {
             error="Lite native initializer/profile cache mismatch; rebuild this profile";return false;
         }
+#ifdef FSR4_UPSCALER_PLUGIN
+        const auto &packed = fsr4_plugin::model(s.ultraPerformance).native;
+        NSData *weights = [NSData dataWithBytesNoCopy:const_cast<uint8_t *>(packed.data())
+                                             length:packed.size() freeWhenDone:NO];
+        NSData *params = fsr4_plugin::parameters(manifest);
+        if (!params || ![manifest[@"weights_sha256"] isEqual:ns(sha256_bytes(weights.bytes,weights.length))] ||
+            ![manifest[@"params_sha256"] isEqual:ns(sha256_bytes(params.bytes,params.length))]) {
+            error = "runtime packed model does not match dispatch manifest";
+            return false;
+        }
+#else
         NSData *weights=[NSData dataWithContentsOfFile:ns(dir+"/fsr411_native_weights.bin")];
         NSData *params=[NSData dataWithContentsOfFile:ns(dir+"/fsr411_native_params.bin")];
+#endif
         if (!weights.length || !params.length) { error="missing native 4.1.1 weights/parameters"; return false; }
         if(weights.length != [manifest[@"weights_bytes"] unsignedLongLongValue]) {
             error="native 4.1.1 weight cache is incomplete; regenerate this model";return false;
@@ -1602,8 +1651,8 @@ private:
         }
         // Native sources include only the ABI header. Compile the saved source
         // as a real Metal library; no half-network substitution is possible.
-        const char *file=useMpp?"/src/fsr41x/shaders/fsr411_mpp.metal":useSimd?"/src/fsr41x/shaders/fsr411_simd.metal":"/src/fsr41x/shaders/fsr411_reference.metal";
-        std::string sourcePath=root_+file;
+        const char *file=useMpp?"fsr411_mpp.metal":useSimd?"fsr411_simd.metal":"fsr411_reference.metal";
+        std::string sourcePath=root_+shaderPath+file;
         if(s.neuralTileSize) {
             const std::string gated=dir+"/tiled_"+kernels_label(kind)+".metal";
             if(compile && !run(@[@"python3",ns(root_+"/tools/fsr412/neural_tiling.py"),
@@ -1611,7 +1660,7 @@ private:
             sourcePath=gated;
         }
         NSString *source=[NSString stringWithContentsOfFile:ns(sourcePath) encoding:NSUTF8StringEncoding error:nil];
-        NSString *header=[NSString stringWithContentsOfFile:ns(root_+"/src/fsr41x/fsr411_model.h") encoding:NSUTF8StringEncoding error:nil];
+        NSString *header=[NSString stringWithContentsOfFile:ns(root_+modelHeader) encoding:NSUTF8StringEncoding error:nil];
         if (!source || !header) { error="missing native 4.1.1 Metal source"; return false; }
         source=[source stringByReplacingOccurrencesOfString:@"#include \"fsr411_model.h\"" withString:header];
         NSError *e=nil; MTLCompileOptions *co=[MTLCompileOptions new];
@@ -1800,9 +1849,16 @@ private:
                 error="FSR 4.1.1 POST CNB layout metadata mismatch";return nullptr;
             }
         }
+#ifdef FSR4_UPSCALER_PLUGIN
+        // The provider pins the verified weight bytes for the plugin's lifetime.
+        extern NSData *pluginInitializer(const char *);
+        NSData *init=pluginInitializer(o.ultraPerformance ? MFXSwitchFSR411.ultraPerformance : MFXSwitchFSR411.common);
+        if (!init || !s->scratchBytes) { error="missing Full initializer or scratch size"; return nullptr; }
+#else
         NSData *init=[NSData dataWithContentsOfFile:ns(root_+"/third_party/fsr411/"+
             (o.ultraPerformance?"initializers-ultraperformance.bin":"initializers.bin"))];
         if (init.length!=131072 || !s->scratchBytes) { error="missing real FSR 4.1.1 initializer"; return nullptr; }
+#endif
         s->initializer=[device_ newBufferWithBytes:init.bytes length:init.length options:MTLResourceStorageModeShared];
         if (!s->initializer) { error="cannot allocate FSR 4.1.1 initializer"; return nullptr; }
         for (NSString *stage in manifest[@"order"]) s->order.push_back(utf8(stage));
@@ -1836,7 +1892,7 @@ private:
                 std::string detail;
                 if ([entry isKindOfClass:[NSDictionary class]] &&
                     load_kernel_entry(buildDir_+"/"+key,entry,stage,"FSR 4.1.1",
-                                      "missing MPP POST threadgroup size",k,detail,true) &&
+                                      "missing MPP POST threadgroup size",k,detail,true,o.ultraPerformance) &&
                     k.threads.width==256 && k.threads.height==1 && k.threads.depth==1 &&
                     k.pso.threadExecutionWidth==32 && k.pso.maxTotalThreadsPerThreadgroup>=256 &&
                     k.literalTables.length==640) {
@@ -1851,7 +1907,7 @@ private:
             if(portable && logical && s->native.count(logical)) {s->kernels.emplace(stage,Kernel{});continue;}
             Kernel k;
             if(!load_kernel_entry(buildDir_+"/"+key,entry,stage,"FSR 4.1.1",
-                                 "missing FSR 4.1.1 threadgroup size",k,error,descriptorPso)) return nullptr;
+                                 "missing FSR 4.1.1 threadgroup size",k,error,descriptorPso,o.ultraPerformance)) return nullptr;
             s->kernels.emplace(stage,std::move(k));
         }
         for (const auto &name:s->order) if(!s->kernels.count(name)) { error="incomplete 4.1.1 graph: "+name; return nullptr; }

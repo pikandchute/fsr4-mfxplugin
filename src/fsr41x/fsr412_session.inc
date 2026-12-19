@@ -9,13 +9,44 @@
 // 4.1.1 entries); otherwise the plain function-based pipeline is created.
 bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::string &stage,
                        const char *family,const std::string &wgError,Kernel &k,std::string &error,
-                       bool descriptorPso=true) {
+                       bool descriptorPso=true, [[maybe_unused]] bool ultra=false,
+                       id<MTLLibrary> __strong *loadedLibrary=nullptr) {
     k.preTensorProjection=[entry[@"experimental_pre_tensor_projection"] boolValue];
     if (k.preTensorProjection && (!supportsApple10_ || (stage!="pre" && stage!="pre_tile" && stage!="pre_tile_inline" && stage!="pre_rg" && stage!="pre_depth"))) {
         error="Experimental tensor PRE requires Apple GPU family 10 and a PRE kernel";return false;
     }
     NSError *e=nil;
-    auto lib=[device_ newLibraryWithURL:[NSURL fileURLWithPath:ns(dir+"/"+utf8(entry[@"library"]))] error:&e];
+    NSString *file=entry[@"library"];
+    if (![file isKindOfClass:NSString.class] || !file.length) {error="missing shader file: "+stage;return false;}
+    NSString *path=ns(dir+"/"+utf8(file));
+    id<MTLLibrary> lib=nil;
+    if ([file.pathExtension isEqual:@"metal"]) {
+        // The generated MSL has already been translated and reflected at
+        // package time. Preserve the offline compiler's per-stage math policy.
+        MTLCompileOptions *options=[MTLCompileOptions new];
+        options.languageVersion=(stage == "post_mpp" || stage == "post_wide" || k.preTensorProjection)
+            ? MTLLanguageVersion4_0 : MTLLanguageVersion2_3;
+        NSString *mode=entry[@"metal_math_mode"] ?: @"default";
+        if ([mode isEqual:@"ordered-no-contract"]) {
+            options.mathMode=MTLMathModeSafe;
+            options.mathFloatingPointFunctions=MTLMathFloatingPointFunctionsPrecise;
+        } else if ([mode isEqual:@"relaxed-fastfn"]) {
+            options.mathMode=MTLMathModeRelaxed;
+            options.mathFloatingPointFunctions=MTLMathFloatingPointFunctionsFast;
+        } else if (![mode isEqual:@"default"]) {
+            error="unsupported runtime math mode: "+stage;return false;
+        }
+        // The scalar HLSL oracle needs offline -O0. Native passes replace it.
+        if ([entry[@"metal_optimization"] isEqual:@"-O0"]) {
+            error="diagnostic kernel requires offline compilation: "+stage;return false;
+        }
+        NSString *source=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&e];
+        if (source) lib=[device_ newLibraryWithSource:source options:options error:&e];
+    } else {
+        lib=[device_ newLibraryWithURL:[NSURL fileURLWithPath:path] error:&e];
+    }
+    if (!lib) {error=std::string(family)+" library "+stage+": "+metal_error(e);return false;}
+    if (loadedLibrary) *loadedLibrary=lib;
     auto fn=lib?[lib newFunctionWithName:entry[@"entry"]]:nil;
     // Metal rejects a nil descriptor function before the pipeline call can
     // report failure. Let callers fall back when an optional library is absent.
@@ -30,12 +61,32 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
         k.pso=[device_ newComputePipelineStateWithDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:&e];
     } else k.pso=[device_ newComputePipelineStateWithFunction:fn error:&e];
     if(!k.pso) {error=std::string(family)+" pipeline "+stage+": "+metal_error(e);return false;}
+#ifdef FSR4_UPSCALER_PLUGIN
+    if ([entry[@"runtime_pre"] boolValue] || [entry[@"runtime_post"] boolValue]) {
+        const auto &model = fsr4_plugin::model(ultra);
+        auto attach = [&](const auto &table) {
+            if (![entry[@"literal_tables_sha256"] isEqual:ns(sha256_bytes(table.data(),table.size()))]) {
+                error="runtime table mismatch: "+stage;
+                return false;
+            }
+            k.literalTables=[device_ newBufferWithBytes:table.data() length:table.size() options:MTLResourceStorageModeShared];
+            if (!k.literalTables) error="cannot allocate runtime table: "+stage;
+            return k.literalTables != nil;
+        };
+        if (k.preTensorProjection) {
+            if (!attach(model.preProjection)) return false;
+        } else if (stage=="post_wide" && model.lite) {
+            if (!attach(model.liteWidePost)) return false;
+        } else if (!attach(stage=="post_mpp" || stage=="post_wide" ? model.postMpp : model.post)) return false;
+    }
+#else
     if(NSString *tables=entry[@"literal_tables"]) {
         NSData *bytes=[NSData dataWithContentsOfFile:ns(dir+"/"+utf8(tables))];
         if(!bytes.length) {error=std::string("missing ")+family+" shader table";return false;}
         k.literalTables=[device_ newBufferWithBytes:bytes.bytes length:bytes.length options:MTLResourceStorageModeShared];
         if(!k.literalTables) {error=std::string("cannot allocate ")+family+" shader table";return false;}
     }
+#endif
     for(NSArray *a in entry[@"buffers"]) {
         KernelBuffer binding;
         binding.index=[a[0] unsignedIntegerValue];
@@ -65,19 +116,21 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
 // library. Any load, execution or layout failure leaves the old POST intact.
 void load_wide_post(Session &s, const std::string &key, NSDictionary *entry) {
     if (!supportsApple10_ || ![entry isKindOfClass:NSDictionary.class] ||
-        ![entry[@"library"] isEqual:@"post_wide.metallib"] ||
-        ![entry[@"literal_tables"] isEqual:@"post_wide.bin"]) return;
+        !(sourceBundle_ ? ([entry[@"library"] isEqual:@"post_wide.metal"] && [entry[@"runtime_post"] boolValue])
+                         : ([entry[@"library"] isEqual:@"post_wide.metallib"] &&
+                            [entry[@"literal_tables"] isEqual:@"post_wide.bin"]))) return;
     const std::string dir = buildDir_ + "/" + key;
     Kernel kernel;
     std::string detail;
-    if (!load_kernel_entry(dir, entry, "post_wide", "Wide POST", "missing threads", kernel, detail) ||
+    id<MTLLibrary> lib=nil;
+    if (!load_kernel_entry(dir, entry, "post_wide", "Wide POST", "missing threads", kernel, detail,
+                           true, s.ultraPerformance, &lib) ||
         kernel.threads.width != 256 || kernel.threads.height != 1 || kernel.threads.depth != 1 ||
         kernel.pso.threadExecutionWidth != 32 || kernel.pso.maxTotalThreadsPerThreadgroup < 256 ||
         kernel.literalTables.length != (s.modelLite ? 512u : 640u) ||
         ![entry[@"literal_tables_sha256"] isEqual:ns(sha256_bytes(kernel.literalTables.contents,
                                                                  kernel.literalTables.length))]) return;
     NSError *error = nil;
-    auto lib = [device_ newLibraryWithURL:[NSURL fileURLWithPath:ns(dir + "/post_wide.metallib")] error:&error];
     auto fn = [lib newFunctionWithName:@"wide_post_layout"];
     auto probe = fn ? [device_ newComputePipelineStateWithFunction:fn error:&error] : nil;
     if (!probe || probe.threadExecutionWidth != 32) return;
@@ -110,8 +163,9 @@ void load_m5_quality(Session &s, const std::string &key, NSDictionary *entries) 
     auto load = [&](const std::string &stage) {
         NSDictionary *entry = entries[ns(stage)];
         if (![entry isKindOfClass:NSDictionary.class] ||
-            ![entry[@"library"] isEqual:ns(stage + ".metallib")] ||
-            ![entry[@"literal_tables"] isEqual:@"pre.projection-k32.bin"]) return false;
+            ![entry[@"library"] isEqual:ns(stage + (sourceBundle_ ? ".metal" : ".metallib"))] ||
+            !(sourceBundle_ ? [entry[@"runtime_pre"] boolValue]
+                            : [entry[@"literal_tables"] isEqual:@"pre.projection-k32.bin"])) return false;
         Kernel k;
         std::string detail;
         if (!load_kernel_entry(buildDir_ + "/" + dir, entry, stage, "M5 PRE", "missing threads", k, detail) ||
@@ -128,6 +182,8 @@ void load_m5_quality(Session &s, const std::string &key, NSDictionary *entries) 
         // Keep older wide caches valid when a specialization is absent.
         if (!s.modelLite && s.tier == 1080) load("pre_rg");
         load("pre_depth");
+        fsr4_logf("FSR M5 Quality: %s tier %d wide PRE/POST, RG PRE %d, direct depth %d",
+                  s.modelLite ? "Lite" : "Full", s.tier, int(s.kernels.count("pre_rg")), int(s.kernels.count("pre_depth")));
         return;
     }
     for (auto name : {"pre", "pre_tile", "pre_tile_inline", "pre_rg", "post_wide"})
@@ -208,9 +264,14 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
     // so its beginning can hold the compact, borderless CNB result.
     s->scratchLayout={expected,uint64_t(w+2u)*(h+2u)*16u,0,uint64_t(w)*h*16u,expected,w,h,w*16u};
     s->postCnbAlias=portable;
+#ifdef FSR4_UPSCALER_PLUGIN
+    extern NSData *pluginInitializer(const char *);
+    NSData *init=pluginInitializer(o.ultraPerformance ? MFXSwitchFSR412.ultraPerformance : MFXSwitchFSR412.common);
+#else
     NSString *initializer=manifest[@"initializer"];
     if(![initializer isKindOfClass:NSString.class] || !initializer.isAbsolutePath) {error="missing FSR 4.1.2 initializer provenance";return nullptr;}
     NSData *init=[NSData dataWithContentsOfFile:initializer];
+#endif
     if(init.length!=27392) {error="FSR 4.1.2 Lite initializer must be 27392 bytes";return nullptr;}
     const std::string initializerHash=sha256_bytes(init.bytes,init.length);
     NSString *expectedHash=ns(o.ultraPerformance?"4c57292d9963e82dec86134060eef0c2b66214cd1a31a9e9bc73739b5fe2d1d7"

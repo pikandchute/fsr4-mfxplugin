@@ -7,7 +7,6 @@
 #include "fsr4_live.h"
 #include "fsr4_log.h"
 #include "fsr411_runtime.h"
-#include "fsr411_capture_io.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -23,7 +22,6 @@ namespace fsr4_live_bridge {
 template<typename T>
 struct DeviceContext {
     fsr411::Runtime runtime;
-    fsr411_capture::Recorder recorder;
     std::map<void *,std::unique_ptr<fsr411::View>> owners;
     std::vector<std::unique_ptr<fsr411::View>> retired;
     struct Trace {
@@ -38,7 +36,7 @@ struct DeviceContext {
     double lastTime=0;
     double lastOutputTime=0;
     DeviceContext(id<MTLDevice> dev,const std::string &root,const std::string &build)
-        :runtime(dev,root,build),recorder(root,T::version){}
+        :runtime(dev,root,build){}
     void collect() {
         retired.erase(std::remove_if(retired.begin(),retired.end(),[](const auto &view){
             return std::all_of(view->slots.begin(),view->slots.end(),[](const auto &slot){return slot->retired();});
@@ -58,7 +56,11 @@ std::mutex &context_mutex() {
     return value;
 }
 
+#ifdef FSR4_UPSCALER_PLUGIN
+inline const char *env(const char *) { return nullptr; }
+#else
 inline const char *env(const char *key) { const char *value=std::getenv(key); return value&&*value?value:nullptr; }
+#endif
 template<typename Flag>
 inline bool parse_flag(const char *key,Flag &value,std::string &error) {
     if(const char *v=env(key)) {
@@ -145,7 +147,7 @@ inline bool env_options(const Fsr4LiveFrameV2 &f,fsr411::Frame &frame,fsr411::Op
         && parse_flag("FSR4_OPTIMIZE",o.optimize,error);
 }
 inline bool tail_options(fsr411::Options &o,std::string &error) {
-    int compile=1;
+    int compile=0;
     if(!parse_flag("FSR4_COMPILE",compile,error))return false;
     o.allowCompile=compile;
     int rcas=0; fsr4_live_get_sharpness(&o.sharpness,&rcas); o.rcas=rcas;
@@ -192,12 +194,12 @@ int encode_live_frame(const Fsr4LiveFrameV2 *input) {
         const auto &f=input->frame;
         if(!f.device || !f.commandBuffer || !f.color || !f.depth || !f.motion || !f.output)
             return failure(status,T::version,std::string("missing ")+T::model+" Metal input");
-        const char *root=env("FSR4_ROOT");
-        if(!root)return failure(status,T::version,std::string("FSR4_ROOT is required for ")+T::model);
+        const char *root=fsr4_live_resource_root();
+        if(!root)return failure(status,T::version,std::string("resource root is required for ")+T::model);
         id<MTLDevice> dev=(__bridge id<MTLDevice>)f.device;
         auto &context=contexts<T>()[f.device];
         if(!context) {
-            const char *buildOverride=env("FSR4_BUILD_DIR");
+            const char *buildOverride=fsr4_live_build_dir();
             const std::string build=buildOverride?buildOverride:std::string(root)+"/build";
             context=std::make_unique<DeviceContext<T>>(dev,root,build);
         }
@@ -211,7 +213,6 @@ int encode_live_frame(const Fsr4LiveFrameV2 *input) {
         typename T::Options options; std::string error;
         auto failed=[&](const std::string &why){
             owner->invalidate();
-            context->recorder.failed(f.owner,why);
             if(context->lastOwner==f.owner) {context->lastOutput=nil;context->lastOwner=nullptr;}
             return failure(status,T::version,why);
         };
@@ -239,9 +240,7 @@ int encode_live_frame(const Fsr4LiveFrameV2 *input) {
             std::snprintf(status.reason,sizeof(status.reason),"placeholder: copied previous %s output",T::model);
             fsr4_live_set_status(&status); return 1;
         }
-        options.snapshot=context->recorder.request(f.owner,frame);
         if(!context->runtime.encode((__bridge id)f.commandBuffer,*owner,frame,options,error))return failed(error);
-        context->recorder.record(f.owner,*owner,options,options.snapshot);
         context->lastOutput=frame.output;
         context->lastOutputRect={input->geometry.output.offsetX,input->geometry.output.offsetY,f.uw,f.uh};
         context->lastOwner=f.owner;
@@ -286,7 +285,6 @@ void release_owner(void *device,void *owner) {
     std::lock_guard<std::mutex> lock(context_mutex<T>());
     auto &all=contexts<T>();
     auto c=all.find(device);if(c==all.end())return;
-    c->second->recorder.release_owner(owner);
     auto v=c->second->owners.find(owner);
     if(v!=c->second->owners.end()){
         c->second->retired.push_back(std::move(v->second));c->second->owners.erase(v);

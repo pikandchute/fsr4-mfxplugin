@@ -1,0 +1,30 @@
+{
+  "mfx.amd.fsr.4.1.1": {
+    "pipe-increase-episode-056009e9906edc52-a54e552ff69a3f7199861417f7ae461d1f67f636ab532c6ec9d8ea5d2963735a": {
+      "name": "initializers.bin",
+      "bytes": 131072,
+      "sha256": "a54e552ff69a3f7199861417f7ae461d1f67f636ab532c6ec9d8ea5d2963735a",
+      "fingerprint": "056009e9906edc52"
+    },
+    "detail-blood-brick-c50c122c9bc211ff-3c42fc6eabfa9b5b1e489df0e9b2f58e3f9fa22048c584f6839bb27d32a0640e": {
+      "name": "initializers-ultraperformance.bin",
+      "bytes": 131072,
+      "sha256": "3c42fc6eabfa9b5b1e489df0e9b2f58e3f9fa22048c584f6839bb27d32a0640e",
+      "fingerprint": "c50c122c9bc211ff"
+    }
+  },
+  "mfx.amd.fsr.4.1.2": {
+    "entire-shadow-custom-3ab7b680cac025fd-4b9898da719dc2dca5dc45fd71dec5f80bdb9886a580fe3038af59efe637d55e": {
+      "name": "initializers-lite.bin",
+      "bytes": 27392,
+      "sha256": "4b9898da719dc2dca5dc45fd71dec5f80bdb9886a580fe3038af59efe637d55e",
+      "fingerprint": "3ab7b680cac025fd"
+    },
+    "era-rich-enter-e2079488e6468028-4c57292d9963e82dec86134060eef0c2b66214cd1a31a9e9bc73739b5fe2d1d7": {
+      "name": "initializers-lite-ultraperformance.bin",
+      "bytes": 27392,
+      "sha256": "4c57292d9963e82dec86134060eef0c2b66214cd1a31a9e9bc73739b5fe2d1d7",
+      "fingerprint": "e2079488e6468028"
+    }
+  }
+}

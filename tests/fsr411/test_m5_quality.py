@@ -10,15 +10,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from fsr411 import input_sanitize, m5_quality
-from crossover.package_release import included
 
 
 class M5QualityTests(unittest.TestCase):
-    def test_release_generators(self):
-        self.assertTrue(included("tools/fsr411/input_sanitize.py"))
-        for path in m5_quality.GENERATORS:
-            self.assertTrue(included(path.relative_to(ROOT).as_posix()), path)
-
     def test_other_variants_stay_portable(self):
         for key in ("fsr411_1080_di1_lm1_jm0_cs0_ae0_o1_fast_pc1_ca1",
                     "fsr412_2160_di1_lm1_jm0_cs0_ae0_o1_up0_pc1_v5"):

@@ -6,7 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from fsr411.compile_fsr411 import run
-from fsr402.compile_variant import patch_spv
+from fsr411.shader_build import patch_spv
 
 TOOL = ROOT / "tools/bin"
 

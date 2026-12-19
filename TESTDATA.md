@@ -3,13 +3,6 @@
 Shared contract between the macOS Metal port (`fsr4mac`) and the Windows
 DX12 golden-reference producer. Both sides must follow this byte-for-byte.
 
-Ready-made golden testcases (DX12/WARP inputs + reference outputs + per-pass
-dumps) are published as GitHub release
-[`golden-v0.1`](https://github.com/UzenUPoZiTiV4ik/fsr4-mac/releases/tag/golden-v0.1)
-— download `testcase_quality_720to1080.zip` and
-`testcase_perf_540to1080.zip` to reproduce the verification in
-VERIFICATION.md.
-
 ## Directory `testcase_<name>/`
 
 `meta.json`:
