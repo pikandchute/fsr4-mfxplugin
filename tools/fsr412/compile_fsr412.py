@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse, fcntl, hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fsr411 import input_sanitize, m5_quality
+from fsr411 import input_sanitize, m5_quality, simd_rg
 from fsr412.optimization import (REVISION, POST_TILE_SIDE, inline_tile_color, input_color_cache, color_cache_source, pixelization_fix,
                                  ct2d_float_dot, post_color_tile, post_exposure, pre_quad_routing)
 from fsr412.model_data import initializer_for, patch_post_tail, load_lossy_initializer, patch_post_biases_by_tap
@@ -304,7 +304,7 @@ def main():
     digest=hashlib.sha256(json.dumps(vars(a),sort_keys=True).encode())
     extra=[init,Path(input_sanitize.__file__),Path(__file__).with_name("model_data.py"),Path(__file__).with_name("pre_opt.py")]
     wide = m5_quality.eligible(key) and not a.stock_shaders
-    if wide:extra.extend(m5_quality.GENERATORS)
+    if wide:extra.extend([*m5_quality.GENERATORS, Path(simd_rg.__file__)])
     if a.lossy:extra += [Path(__file__).with_name("lossy_shaders.py"),Path(__file__).with_name("lossy_weights.py"),
         root/"build/fsr412_lossy/import.json",root/"src/fsr41x/fsr412_neural_tile.h",Path(__file__).with_name("neural_tiling.py")]
     if a.new_look:extra.append(Path(__file__).with_name("new_look.py"))
@@ -428,6 +428,7 @@ def main():
         "new_look":bool(a.new_look),"new_look_revision":NEW_LOOK_REVISION if a.new_look else 0,
         "order":order,"kernels":kernels,"scratch_bytes":scratch,"initializer":str(init.resolve()),
         "initializer_sha256":hashlib.sha256(initializer).hexdigest(),"external_post_cnb":bool(a.external_post_cnb),"post_pixels_per_group":32,"geometry":{"pre":{"kind":"pre","tile":[16,16],"threads":[256,1,1]},"post":{"kind":"post","tile":[16,16],"threads":[256,1,1]}}}
+    if wide and a.res == 1080:simd_rg.generate(out,kernels)
     if wide:m5_quality.generate(out,manifest,initializer)
     temporary=out/f".bindings.{os.getpid()}.json"
     temporary.write_text(json.dumps(manifest,indent=2)+"\n")

@@ -22,7 +22,7 @@ TOOLS_ROOT = Path(__file__).resolve().parents[1]
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
-from fsr411 import input_sanitize, m5_quality
+from fsr411 import input_sanitize, m5_quality, simd_rg
 from fsr411.shader_build import build_shadow_tree, parse_signature, patch_spv, wgsize
 from fsr411.portability import apply_portability_fixes
 from fsr411.fsr411_msl import buffer_integer_constants
@@ -241,7 +241,7 @@ def build(args) -> dict:
     wide = m5_quality.eligible(key) and not getattr(args, "stock_shaders", False)
     if wide:
         digest = hashlib.sha256()
-        for path in [*m5_quality.GENERATORS, root / "third_party/fsr411/initializers.bin"]:
+        for path in [*m5_quality.GENERATORS, Path(simd_rg.__file__), root / "third_party/fsr411/initializers.bin"]:
             digest.update(path.read_bytes())
         options["m5_generator"] = digest.hexdigest()
     source_only = getattr(args, "source_only", False)
@@ -514,13 +514,18 @@ def build(args) -> dict:
             shutil.copyfile(file, cache / file.name)
         (cache / "binding.json").write_text(json.dumps(kernels[name], indent=2) + "\n")
         save_manifest()
-    if wide and len(kernels) == len(stages):
+    complete = all(stage["name"] in kernels for stage in stages)
+    if wide and complete:
+        if tier == 1080 and ("pre_rg_simd" not in kernels or
+                             not (output / kernels["pre_rg_simd"]["library"]).is_file()):
+            simd_rg.generate(output, kernels)
+            save_manifest(previous.get("m5_kernels"))
         manifest = json.loads(manifest_path.read_text())
         if not m5_quality.ready(output, manifest):
             m5_quality.generate(output, manifest, (root / "third_party/fsr411/initializers.bin").read_bytes())
             save_manifest(manifest["m5_kernels"])
     return {"dir": str(output), "key": key, "version": "4.1.1", "kernels": len(kernels),
-            "complete": len(kernels) == len(stages), "source_hash": source_digest}
+            "complete": complete, "source_hash": source_digest}
 
 
 def main():

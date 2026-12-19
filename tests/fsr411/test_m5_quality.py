@@ -45,6 +45,12 @@ class M5QualityTests(unittest.TestCase):
                         names.add("pre_depth")
                     if tier == 1080:
                         names.add("pre_rg")
+                        simd = default["kernels"]["pre_rg_simd"]
+                        self.assertFalse(simd.get("experimental_pre_tensor_projection"))
+                        self.assertNotIn("rw_reprojected_color", (cache / "pre_rg_simd.metal").read_text())
+                        self.assertEqual(simd["textures"], [t for t in default["kernels"]["pre"]["textures"]
+                                                           if t[1] != "rw_reprojected_color"])
+                        self.assertTrue((cache / simd["library"]).is_file())
                     self.assertEqual(set(default["m5_kernels"]), names | {"post_wide"})
                     for stage in names | {"post_wide"}:
                         source = (cache / "m5" / (stage + ".metal")).read_text()

@@ -455,10 +455,9 @@ public:
         auto rgGeom = fsr41x_rg::compute(p.rw, p.rh, p.uw, p.uh,
             requested.colorspace, requested.modelLite, requested.reducedGrid,
             p.lowResMV != 0, p.jitteredMV != 0);
-        const bool inlineResolve = supportsApple10_ && !p.autoExposure &&
+        const bool inlineEligible = !p.autoExposure &&
             std::abs(p.jitter[0]) <= 1.f && std::abs(p.jitter[1]) <= 1.f &&
             fsr41x_rg::inline_resolve(requested.reducedGrid, rgGeom, p.rw, p.rh, p.uw, p.uh);
-        if (inlineResolve) rgGeom.usePreTonemapped = false;
         Options netOpts;
         if (requested.reducedGrid.enabled) {
             netOpts = requested;
@@ -508,6 +507,8 @@ public:
                                         : ensure_session(tier,pSession,options,kind,error);
         }
         if (!session) return fail(error);
+        const bool inlineResolve = inlineEligible && (supportsApple10_ || kind == Kernels::Simd);
+        if (inlineResolve) rgGeom.usePreTonemapped = false;
         const bool native_or_portable = kind != Kernels::Reference;
         std::string rgVariant;
         id<MTLBuffer> rgHeadsTable = nil;
@@ -548,6 +549,9 @@ public:
         const bool fullRgPre = inlineResolve && !options.modelLite && rgGeom.active &&
             session->kernels.count("pre_rg") && p.rw == rgGeom.iw && p.rh == rgGeom.ih &&
             p.lowResMV && p.depthReversed && !p.jitteredMV && options.colorspace == 0;
+        // Portable SIMD PRE keeps its original color input, including Lite's
+        // prepared texture. Only the unused POST reprojection output goes away.
+        const bool simdRgPre = inlineResolve && kind == Kernels::Simd && session->kernels.count("pre_rg_simd");
         const bool rcas = options.rcas && options.sharpness > 0;
         const bool rcasFromHistory = rcas && !rgGeom.active && session->kernels.count("post_rcas_history") &&
             session->kernels.count("rcas_history");
@@ -576,7 +580,7 @@ public:
             frame.depth.pixelFormat == MTLPixelFormatDepth32Float && !(p.copyMask & FSR4_INPUT_COPY_DEPTH) &&
             session->kernels.count("pre_depth") && (!options.modelLite || inlineColor);
         const bool prepareColor = session->preparedColor && !inlineColor && !rgPre;
-        if (!ensure_targets(view, *session, p, frame, options, prepareColor, rgGeom, rgPre || fullRgPre, directDepth, rgZeroTargets,
+        if (!ensure_targets(view, *session, p, frame, options, prepareColor, rgGeom, rgPre || fullRgPre || simdRgPre, directDepth, rgZeroTargets,
                             metal4Buffer, copyOutput, rcasFromHistory, error)) return fail(error);
         if (options.snapshot && !prepare_snapshot(*options.snapshot, frame, p, error)) return fail(error);
         FrameSlot *slot = acquire_slot(view, error);
@@ -834,7 +838,8 @@ public:
                         stage += nativeInline ? "_native" : "_tile_inline";
                     } else if (name == "pre") {
                         if (skip && session->kernels.count("pre_reuse")) stage = "pre_reuse";
-                        if (rgPre || fullRgPre) stage = "pre_rg";
+                        if (simdRgPre) stage = "pre_rg_simd";
+                        else if (rgPre || fullRgPre) stage = "pre_rg";
                         else if (lite_pre_tile_fits(*session, pNet) && session->kernels.count(stage + "_tile")) stage += "_tile";
                     } else if (name == "post") {
                         if (session->kernels.count("post_mpp")) stage = "post_mpp";
@@ -1879,6 +1884,7 @@ private:
             // Native stages never execute the generated scalar shader. Avoid
             // compiling unused PSOs (and their large constant-folding graphs).
             const std::string stage=utf8(name);
+            if (stage=="pre_rg_simd" && kind!=Kernels::Simd) continue;
             if (stage=="post_wide") {
                 if (descriptorPso && s->postCnbAlias && s->profile == Profile::ExactFast &&
                     !s->ultraPerformance && s->postPixelsPerGroup == 16 && tier <= 2160)
@@ -2182,7 +2188,7 @@ private:
         else if(name=="InitializerBuffer" || name=="t18_initializer") kind=KernelBufferBinding::Initializer;
         else if(name=="MLSR_Optimized_Constants") {
             const bool frameStage =
-                stage=="pre" || stage=="pre_rg" || stage=="pre_native" || stage=="pre_depth" || stage=="pre_tile_inline" || stage=="pre_tile" || stage=="pre_reuse" || stage=="pre_reuse_tile" || stage=="prepare_color" ||
+                stage=="pre" || stage=="pre_rg" || stage=="pre_rg_simd" || stage=="pre_native" || stage=="pre_depth" || stage=="pre_tile_inline" || stage=="pre_tile" || stage=="pre_reuse" || stage=="pre_reuse_tile" || stage=="prepare_color" ||
                 stage=="post" || stage=="post_direct" || stage=="post_rcas_history" || stage=="post_mpp" || stage=="post_dense" || stage=="post_wide" || stage=="post_tile" || stage=="post_tile_inline" || stage=="post_native" ||
                 stage=="post_full" || stage=="post_full_tile" ||
                 stage=="post_reuse" || stage=="post_reuse_tile";
@@ -2263,7 +2269,7 @@ private:
     void dispatch(id __strong &enc,bool m4,FrameSlot &slot,const Session &s,const std::string &name,MTLSize groups,const Bindings &b,bool publish=true) {
         if(slot.stageProfiler) {
             const std::string profiled =
-                (name=="pre_rg" || name=="pre_native" || name=="pre_depth" || name=="pre_tile" || name=="pre_tile_inline" || name=="pre_reuse" || name=="pre_reuse_tile") ? "pre" :
+                (name=="pre_rg" || name=="pre_rg_simd" || name=="pre_native" || name=="pre_depth" || name=="pre_tile" || name=="pre_tile_inline" || name=="pre_reuse" || name=="pre_reuse_tile") ? "pre" :
                 (name=="post_wide" || name=="post_tile" || name=="post_tile_inline" || name=="post_native" || name=="post_full" || name=="post_full_tile" ||
                  name=="post_reuse" || name=="post_reuse_tile") ? "post" : name;
             slot.stageProfiler->begin_stage(enc, profiled);
