@@ -1721,6 +1721,10 @@ private:
             NSDictionary *dispatch=useMpp?entry:useSimd?entry[@"simd"]:entry[@"reference"];
             if (!dispatch) { error="native 4.1.1 manifest predates the simd kernels; regenerate this model"; return false; }
             std::string name=utf8(useMpp?entry[@"kernel"]:dispatch[@"function"]);
+            // Stage signed bytes until the matrix load. Both downsample
+            // kernels keep their dispatch geometry and halve tile storage.
+            if (useSimd && (name=="fsr411_simd_ds16" || name=="fsr411_simd_ds32"))
+                name += "_compact";
             np.tileX=[dispatch[@"tile"][0] unsignedIntValue];np.tileY=[dispatch[@"tile"][1] unsignedIntValue];
             np.threads=[dispatch[@"threads"] unsignedIntValue];
             if(!np.tileX || !np.tileY || !np.threads || np.threads>1024) {error="invalid native dispatch geometry";return false;}
