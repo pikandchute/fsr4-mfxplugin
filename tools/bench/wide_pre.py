@@ -167,6 +167,22 @@ def widen(source, manifest):
     return source
 
 
+def inline_rg_color(source, prepare):
+    """Inline the four FP32 color reads in manual-exposure Lite RG PRE."""
+    binding = 'texture2d<float> r_prepared_color [[texture(8)]], '
+    if source.count(binding) != 1:
+        raise ValueError('Unexpected Lite RG prepared-color binding')
+    source = source.replace(binding, '')
+    formula = re.search(r'float3 value = (.+);', prepare)[1]
+    if 'float _220 = _217 / MLSR_Optimized_Constants.preExposure;' not in source or '15392u' not in source:
+        raise ValueError('Expected 1080-tier manual exposure')
+    source, count = re.subn(r'r_prepared_color\.read\((.*?), 0u\)\.xyz',
+                            lambda m: formula.replace('pixel', m[1]).replace('exposure', '_220'), source)
+    if count != 4 or 'r_prepared_color' in source or 'rw_reprojected_color' in source:
+        raise ValueError('Unexpected Lite RG color taps')
+    return source
+
+
 def rg_projection(source, prepare):
     """Stage an untiled Lite PRE for a 1080-tier reduced grid only."""
     def once(text, old, new):
@@ -178,14 +194,7 @@ def rg_projection(source, prepare):
     # the output tensor directly and never invokes the reprojected-color POST.
     source = once(source, '        rw_reprojected_color.write(half3(_712).xyzx, uint2(_193));\n', '')
     source = once(source, 'texture2d<half, access::write> rw_reprojected_color [[texture(7)]], ', '')
-    source = once(source, 'texture2d<float> r_prepared_color [[texture(8)]], ', '')
-    formula = re.search(r'float3 value = (.+);', prepare)[1]
-    if 'float _220 = _217 / MLSR_Optimized_Constants.preExposure;' not in source or '15392u' not in source:
-        raise ValueError('Expected 1080-tier manual exposure')
-    source, count = re.subn(r'r_prepared_color\.read\((.*?), 0u\)\.xyz',
-                            lambda m: formula.replace('pixel', m[1]).replace('exposure', '_220'), source)
-    if count != 4 or 'r_prepared_color' in source or 'rw_reprojected_color' in source:
-        raise ValueError('Unexpected Lite RG color taps')
+    source = inline_rg_color(source, prepare)
     source = once(source, '#include <metal_stdlib>', '#include <metal_stdlib>\n#include <metal_tensor>\n'
                   '#include <MetalPerformancePrimitives/MetalPerformancePrimitives.h>')
     source = once(source, 'kernel void ', WIDE.replace('ROW_BYTES', '15392u') + 'kernel void ')

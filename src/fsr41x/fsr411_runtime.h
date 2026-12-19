@@ -549,8 +549,7 @@ public:
         const bool fullRgPre = inlineResolve && !options.modelLite && rgGeom.active &&
             session->kernels.count("pre_rg") && p.rw == rgGeom.iw && p.rh == rgGeom.ih &&
             p.lowResMV && p.depthReversed && !p.jitteredMV && options.colorspace == 0;
-        // Portable SIMD PRE keeps its original color input, including Lite's
-        // prepared texture. Only the unused POST reprojection output goes away.
+        // Older SIMD Lite RG graphs still bind the prepared color texture.
         const bool simdRgPre = inlineResolve && kind == Kernels::Simd && session->kernels.count("pre_rg_simd");
         const bool rcas = options.rcas && options.sharpness > 0;
         const bool rcasFromHistory = rcas && !rgGeom.active && session->kernels.count("post_rcas_history") &&
@@ -566,20 +565,27 @@ public:
         bool rgZeroTargets = false;
         // Decide once per frame. Either untiled stage and the linear RG
         // resolve can still need the shared prepared-color texture.
-        const bool liteInlineEligible = supportsApple10_ && options.modelLite && !rgGeom.active &&
+        const bool simdInline = kind == Kernels::Simd && !p.autoExposure &&
+            enabled_by_default("FSR4_LITE_PRE_TILE") && enabled_by_default("FSR4_LITE_POST_TILE");
+        const bool liteInlineEligible = (supportsApple10_ || simdInline) && options.modelLite && !rgGeom.active &&
             options.profile == Profile::Int8Lite && !options.ultraPerformance && session->preparedColor;
         const bool nativeInline = liteInlineEligible && p.autoExposure && preTileEnabled_ &&
             p.rw == p.alignedUW && p.rh == p.alignedUH && std::abs(p.jitter[0]) <= 1.f &&
             std::abs(p.jitter[1]) <= 1.f && session->kernels.count("pre_native") &&
             session->kernels.count("post_native") && enabled_by_default("FSR4_LITE_POST_TILE");
         const bool inlineColor = nativeInline || (liteInlineEligible && session->kernels.count("pre_tile_inline") &&
-            session->kernels.count("post_tile_inline") && lite_pre_tile_fits(*session, p) &&
-            lite_post_tile_fits(*session, p));
+            session->kernels.count("post_tile_inline") && lite_pre_tile_fits(*session, p, simdInline) &&
+            lite_post_tile_fits(*session, p, simdInline));
         // Only the complete, unmodified depth plane can be read directly.
         const bool directDepth = !rgGeom.active && !options.snapshot && !p.autoExposure &&
             frame.depth.pixelFormat == MTLPixelFormatDepth32Float && !(p.copyMask & FSR4_INPUT_COPY_DEPTH) &&
             session->kernels.count("pre_depth") && (!options.modelLite || inlineColor);
-        const bool prepareColor = session->preparedColor && !inlineColor && !rgPre;
+        bool prepareColor = session->preparedColor && !inlineColor && !rgPre;
+        if (prepareColor && simdRgPre) {
+            const auto &textures = session->kernels.at("pre_rg_simd").textures;
+            prepareColor = std::any_of(textures.begin(), textures.end(),
+                [](const KernelTexture &t) { return t.kind == KernelTextureBinding::PreparedColor; });
+        }
         if (!ensure_targets(view, *session, p, frame, options, prepareColor, rgGeom, rgPre || fullRgPre || simdRgPre, directDepth, rgZeroTargets,
                             metal4Buffer, copyOutput, rcasFromHistory, error)) return fail(error);
         if (options.snapshot && !prepare_snapshot(*options.snapshot, frame, p, error)) return fail(error);
@@ -2244,8 +2250,8 @@ private:
         }
         [NSException raise:@"FSR411Binding" format:@"Unknown buffer binding %u",unsigned(kind)]; return {nil,0};
     }
-    bool lite_pre_tile_fits(const Session &s,const Fsr4InputPrepared &p) const {
-        if (!s.preTileSide || !preTileEnabled_) return false;
+    bool lite_pre_tile_fits(const Session &s,const Fsr4InputPrepared &p, bool simdInline = false) const {
+        if (!s.preTileSide || (!simdInline && !preTileEnabled_)) return false;
         // See pre_opt.pre_tile: both footprints fit a single 16x16 tile.
         const float maxInvScale = float(s.preTileSide - 3u) / 18.f;
         return float(p.rw)/p.alignedUW <= maxInvScale && float(p.rh)/p.alignedUH <= maxInvScale &&
@@ -2254,14 +2260,13 @@ private:
     // The FSR 4.1.2 tiled POST covers every colour tap only while
     // ceil(32 * inv_scale) + 6 fits its tile (tools/fsr412/optimization.py);
     // the same float expression as the shader, from the uploaded constants.
-    // Its 28x28 threadgroup tile is faster on Apple10 (M5) but costs
-    // occupancy on Apple8 (M2 Max 4K: POST 1.17 -> 1.60 ms), so other
-    // families keep the untiled POST unless FSR4_LITE_POST_TILE=1. Both
-    // pipelines are byte-identical.
-    bool lite_post_tile_fits(const Session &s,const Fsr4InputPrepared &p) const {
+    // Tiling POST alone costs occupancy on Apple8 (M2 Max 4K: 1.17 -> 1.60 ms).
+    // SIMD only opts in by default when both inline tiles can replace the
+    // separate color pass. Keep the untiled fallback for other SIMD frames.
+    bool lite_post_tile_fits(const Session &s,const Fsr4InputPrepared &p, bool simdInline = false) const {
         if(!s.modelLite || !s.postTileSide) return false;
         const char *forced=std::getenv("FSR4_LITE_POST_TILE");
-        if(forced && *forced ? *forced=='0' : !supportsApple10_) return false;
+        if(forced && *forced ? *forced=='0' : !(supportsApple10_ || simdInline)) return false;
         const float inv[2]={float(p.rw)/p.alignedUW,float(p.rh)/p.alignedUH};
         for(float v:inv) if(!(v>0.f) || std::ceil(v*32.f)+6.f>float(s.postTileSide)) return false;
         return true;
