@@ -180,15 +180,20 @@ static int2 renderPixel(float2 pos, float2 scale) {
     return int2(rint((scale * 0.5f - 0.5f) + scale * pos));
 }
 
-static float loadDepth(texture2d<float, access::read> depth, int2 pos, int2 renderMax,
+static float depthValue(texture2d<float, access::read> depth, uint2 pos) { return depth.read(pos).x; }
+static float depthValue(depth2d<float, access::read> depth, uint2 pos) { return depth.read(pos); }
+
+template<typename Depth>
+static float loadDepth(Depth depth, int2 pos, int2 renderMax,
                        threadgroup const float (*tile)[16], int2 origin) {
     // HLSL Texture2D.Load returns zero outside, also for a tiled depth lookup.
     if (any(pos < 0) || any(pos > renderMax)) return 0.0f;
     int2 offset = pos - origin;
-    return tile ? tile[offset.y][offset.x] : depth.read(uint2(pos)).x;
+    return tile ? tile[offset.y][offset.x] : depthValue(depth, uint2(pos));
 }
 
-static int2 dilatedPixel(texture2d<float, access::read> depth, float2 pos,
+template<typename Depth>
+static int2 dilatedPixel(Depth depth, float2 pos,
                          float2 scale, int2 renderMax, threadgroup const float (*tile)[16], int2 origin) {
     int2 center = renderPixel(pos, scale);
     int2 lo = renderPixel(pos - 1.0f, scale);
@@ -247,9 +252,9 @@ static float2 sampleMotion(texture2d<float, access::read> vectors, int2 pixel, i
     return mv;
 }
 
-template<bool applyDeadzone, bool useDepthDilation>
+template<bool applyDeadzone, bool useDepthDilation, typename Depth>
 static Reprojection reproject(texture2d<float, access::read> vectors,
-                              texture2d<float, access::read> depth, float2 pos,
+                              Depth depth, float2 pos,
                               float2 outSize, int2 renderSize, int2 mvSize,
                               int2 highResPixel, float2 mvScale, float2 jitterCancel,
                               threadgroup const float (*tile)[16] = nullptr, int2 origin = int2(0)) {
@@ -314,7 +319,7 @@ kernel void fsr41x_rg_warp_features(
                 if (all(qt >= 0) && all(qt <= renderMax)) {
                     float2 m3 = sampleMotion(r_mv, motionPixelForRender(qt, renderSize, mvSize),
                                              mvSize, c.mvScale, c.jitterCancel);
-                    float dq = r_depth.read(uint2(qt)).x;
+                    float dq = depthValue(r_depth, uint2(qt));
                     bool nr = kInvertedDepth ? (dq > dX * 1.02f) : ((1.0f - dq) > (1.0f - dX) * 1.02f);
                     bool hit = nr && all(abs((m3 - m2) * outSize) <= mvThresh);
                     if (hit && !cov) hm = m2;
@@ -336,7 +341,7 @@ kernel void fsr41x_rg_warp_features(
                     if (all(qt >= 0) && all(qt <= renderMax)) {
                         float2 m3 = sampleMotion(r_mv, motionPixelForRender(qt, renderSize, mvSize),
                                                  mvSize, c.mvScale, c.jitterCancel);
-                        float dq = r_depth.read(uint2(qt)).x;
+                        float dq = depthValue(r_depth, uint2(qt));
                         bool nr = kInvertedDepth ? (dq > dX * 1.02f) : ((1.0f - dq) > (1.0f - dX) * 1.02f);
                         occ = nr && all(abs((m3 - hm) * outSize) <= mvThresh);
                     }
@@ -406,11 +411,12 @@ static float3 readHistory(texture2d<float, access::sample> history, Reprojection
                          : sampleHistory(history, clamp(hp.pos, 0.0f, size - 1.0f), size);
 }
 
-kernel void fsr41x_rg_final(
+template<typename Depth>
+kernel void rgFinal(
     constant RgFinalConstants &c [[buffer(0)]],
     texture2d<float, access::sample> r_history [[texture(0)]],
     texture2d<float, access::read> r_mv [[texture(1)]],
-    texture2d<float, access::read> r_depth [[texture(2)]],
+    Depth r_depth [[texture(2)]],
     texture2d<float, access::read> r_color [[texture(3)]],
     texture2d<float, access::read> r_input_exposure [[texture(4)]],
     texture2d<float, access::sample> r_heads [[texture(5)]],
@@ -462,7 +468,7 @@ kernel void fsr41x_rg_final(
             int2 depthExtent = depthEnd - depthOrigin + 1;
             depthTiled = all(depthExtent <= 16);
             if (depthTiled && all(int2(lid) < depthExtent)) {
-                depthTile[lid.y][lid.x] = r_depth.read(uint2(depthOrigin) + lid).x;
+                depthTile[lid.y][lid.x] = depthValue(r_depth, uint2(depthOrigin) + lid);
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -623,7 +629,7 @@ kernel void fsr41x_rg_final(
                     if (all(qt >= 0) && all(qt <= renderMax)) {
                         float2 m3 = sampleMotion(r_mv, motionPixelForRender(qt, renderSize, mvSize),
                                                  mvSize, c.mvScale, c.jitterCancel);
-                        float dq = r_depth.read(uint2(qt)).x;
+                        float dq = depthValue(r_depth, uint2(qt));
                         bool nr = kInvertedDepth ? (dq > dX * 1.02f) : ((1.0f - dq) > (1.0f - dX) * 1.02f);
                         cov = cov || (nr && all(abs((m3 - m2) * outSize) <= 0.5f));
                     }
@@ -701,3 +707,15 @@ kernel void fsr41x_rg_final(
         rw_output.write(float4(outColor, 1.0f), gid);
     }
 }
+
+// Keep texture slot 2 identical for copied R32Float and native Depth32Float.
+using ReadTexture = texture2d<float, access::read>;
+using DepthTexture = depth2d<float, access::read>;
+using SampleTexture = texture2d<float, access::sample>;
+using WriteTexture = texture2d<float, access::write>;
+template [[host_name("fsr41x_rg_final")]] kernel void rgFinal<ReadTexture>(
+    constant RgFinalConstants &, SampleTexture, ReadTexture, ReadTexture, ReadTexture,
+    ReadTexture, SampleTexture, ReadTexture, WriteTexture, WriteTexture, uint2, uint2, uint2);
+template [[host_name("fsr41x_rg_final_depth")]] kernel void rgFinal<DepthTexture>(
+    constant RgFinalConstants &, SampleTexture, ReadTexture, DepthTexture, ReadTexture,
+    ReadTexture, SampleTexture, ReadTexture, WriteTexture, WriteTexture, uint2, uint2, uint2);

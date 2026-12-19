@@ -577,9 +577,14 @@ public:
             session->kernels.count("post_tile_inline") && lite_pre_tile_fits(*session, p, simdInline) &&
             lite_post_tile_fits(*session, p, simdInline));
         // Only the complete, unmodified depth plane can be read directly.
-        const bool directDepth = !rgGeom.active && !options.snapshot && !p.autoExposure &&
+        // The SIMD RG specialization also reads the original depth plane in
+        // resolve. Restrict it to the inline path, which never dispatches warp.
+        const char *depthStage = kind != Kernels::Simd ? "pre_depth" :
+            (rgGeom.active ? "pre_rg_depth_simd" : "pre_depth_simd");
+        const bool directDepth = !options.snapshot && !p.autoExposure &&
             frame.depth.pixelFormat == MTLPixelFormatDepth32Float && !(p.copyMask & FSR4_INPUT_COPY_DEPTH) &&
-            session->kernels.count("pre_depth") && (!options.modelLite || inlineColor);
+            (rgGeom.active ? simdRgPre : (!options.modelLite || inlineColor)) &&
+            session->kernels.count(depthStage);
         bool prepareColor = session->preparedColor && !inlineColor && !rgPre;
         if (prepareColor && simdRgPre) {
             const auto &textures = session->kernels.at("pre_rg_simd").textures;
@@ -625,7 +630,7 @@ public:
                 || (!inlineResolve && !rgPre && !rgSkip && !rgGeom.nonLinear && session->preparedColor);
             const uint32_t mask = rg_function_mask(options.reducedGrid, p, rgSkip, rcas,
                 rgFinalPreTonemapped, rgGeom.nonLinear, rgSkipParticle, inlineResolve);
-            rgFinal = rg_final_pso(mask | (uint32_t(rgPre) << kRgLiteDepth), error);
+            rgFinal = rg_final_pso(mask | (uint32_t(rgPre) << kRgLiteDepth), directDepth, error);
             if (!rgFinal) return fail(error);
             if (rgSkip) {
                 rgWarp = rg_warp_pso(mask, error);
@@ -839,7 +844,7 @@ public:
                     // kernels (with optional tiled colour taps) while partial
                     // tiled mode stays on the unified POST.
                     std::string stage = name;
-                    if (name == "pre" && directDepth) stage = "pre_depth";
+                    if (name == "pre" && directDepth) stage = depthStage;
                     else if (inlineColor && (name == "pre" || name == "post")) {
                         stage += nativeInline ? "_native" : "_tile_inline";
                     } else if (name == "pre") {
@@ -1039,6 +1044,9 @@ private:
         if (@available(macOS 26.0,*)) return [device_ supportsFamily:static_cast<MTLGPUFamily>(1010)]
             && device_.maxThreadgroupMemoryLength >= 20480 && device_.maxThreadsPerThreadgroup.width >= 128;
         return false;
+    }
+    static bool simd_pre_stage(const std::string &stage) {
+        return stage == "pre_rg_simd" || stage == "pre_depth_simd" || stage == "pre_rg_depth_simd";
     }
     bool simd_family() const { return [device_ supportsFamily:MTLGPUFamilyApple7]; }
     bool mpp_tuning_enabled() {
@@ -1499,9 +1507,12 @@ private:
         return pipeline;
     }
 
-    id<MTLComputePipelineState> rg_final_pso(uint32_t mask, std::string &error) {
+    id<MTLComputePipelineState> rg_final_pso(uint32_t mask, bool directDepth, std::string &error) {
         const bool tiled = (mask & (1u << 3)) != 0;
-        return rg_pipeline(rgFinalPsos_, @"fsr41x_rg_final", tiled ? 256 : 64, mask, error);
+        // Bit 14 distinguishes the texture type in the pipeline cache only.
+        if (directDepth) mask |= 1u << 14;
+        return rg_pipeline(rgFinalPsos_, directDepth ? @"fsr41x_rg_final_depth" : @"fsr41x_rg_final",
+                           tiled ? 256 : 64, mask, error);
     }
 
     id<MTLComputePipelineState> rg_warp_pso(uint32_t mask, std::string &error) {
@@ -1890,7 +1901,7 @@ private:
             // Native stages never execute the generated scalar shader. Avoid
             // compiling unused PSOs (and their large constant-folding graphs).
             const std::string stage=utf8(name);
-            if (stage=="pre_rg_simd" && kind!=Kernels::Simd) continue;
+            if (simd_pre_stage(stage) && kind!=Kernels::Simd) continue;
             if (stage=="post_wide") {
                 if (descriptorPso && s->postCnbAlias && s->profile == Profile::ExactFast &&
                     !s->ultraPerformance && s->postPixelsPerGroup == 16 && tier <= 2160)
@@ -2194,7 +2205,7 @@ private:
         else if(name=="InitializerBuffer" || name=="t18_initializer") kind=KernelBufferBinding::Initializer;
         else if(name=="MLSR_Optimized_Constants") {
             const bool frameStage =
-                stage=="pre" || stage=="pre_rg" || stage=="pre_rg_simd" || stage=="pre_native" || stage=="pre_depth" || stage=="pre_tile_inline" || stage=="pre_tile" || stage=="pre_reuse" || stage=="pre_reuse_tile" || stage=="prepare_color" ||
+                stage=="pre" || stage=="pre_rg" || simd_pre_stage(stage) || stage=="pre_native" || stage=="pre_depth" || stage=="pre_tile_inline" || stage=="pre_tile" || stage=="pre_reuse" || stage=="pre_reuse_tile" || stage=="prepare_color" ||
                 stage=="post" || stage=="post_direct" || stage=="post_rcas_history" || stage=="post_mpp" || stage=="post_dense" || stage=="post_wide" || stage=="post_tile" || stage=="post_tile_inline" || stage=="post_native" ||
                 stage=="post_full" || stage=="post_full_tile" ||
                 stage=="post_reuse" || stage=="post_reuse_tile";
@@ -2274,7 +2285,7 @@ private:
     void dispatch(id __strong &enc,bool m4,FrameSlot &slot,const Session &s,const std::string &name,MTLSize groups,const Bindings &b,bool publish=true) {
         if(slot.stageProfiler) {
             const std::string profiled =
-                (name=="pre_rg" || name=="pre_rg_simd" || name=="pre_native" || name=="pre_depth" || name=="pre_tile" || name=="pre_tile_inline" || name=="pre_reuse" || name=="pre_reuse_tile") ? "pre" :
+                (name=="pre_rg" || simd_pre_stage(name) || name=="pre_native" || name=="pre_depth" || name=="pre_tile" || name=="pre_tile_inline" || name=="pre_reuse" || name=="pre_reuse_tile") ? "pre" :
                 (name=="post_wide" || name=="post_tile" || name=="post_tile_inline" || name=="post_native" || name=="post_full" || name=="post_full_tile" ||
                  name=="post_reuse" || name=="post_reuse_tile") ? "post" : name;
             slot.stageProfiler->begin_stage(enc, profiled);

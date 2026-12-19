@@ -428,8 +428,12 @@ def main():
         "new_look":bool(a.new_look),"new_look_revision":NEW_LOOK_REVISION if a.new_look else 0,
         "order":order,"kernels":kernels,"scratch_bytes":scratch,"initializer":str(init.resolve()),
         "initializer_sha256":hashlib.sha256(initializer).hexdigest(),"external_post_cnb":bool(a.external_post_cnb),"post_pixels_per_group":32,"geometry":{"pre":{"kind":"pre","tile":[16,16],"threads":[256,1,1]},"post":{"kind":"post","tile":[16,16],"threads":[256,1,1]}}}
-    if wide and a.res == 1080:simd_rg.generate(out,kernels,inline_color=True)
-    if wide:m5_quality.generate(out,manifest,initializer)
+    if wide:
+        simd_rg.generate_depth(out, kernels, lite=True, reduced=False)
+        if a.res == 1080:
+            simd_rg.generate(out, kernels, inline_color=True)
+            simd_rg.generate_depth(out, kernels, lite=True, reduced=True)
+        m5_quality.generate(out, manifest, initializer)
     temporary=out/f".bindings.{os.getpid()}.json"
     temporary.write_text(json.dumps(manifest,indent=2)+"\n")
     temporary.replace(manifest_path)

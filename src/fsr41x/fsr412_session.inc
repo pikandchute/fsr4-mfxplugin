@@ -299,7 +299,7 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
     for(NSString *name in entries) {
         if (s->kernels.count(utf8(name))) continue;
         NSDictionary *entry=entries[name];Kernel k;const std::string stage=utf8(name);
-        if (stage == "pre_rg_simd" && kind != Kernels::Simd) continue;
+        if (simd_pre_stage(stage) && kind != Kernels::Simd) continue;
         if (stage == "pre_rg" && (lossy || tier != 1080 || !s->preparedColor ||
                 ![entry[@"experimental_pre_tensor_projection"] boolValue] || !entry[@"literal_tables"])) {
             error="invalid reduced-grid Lite PRE";return nullptr;

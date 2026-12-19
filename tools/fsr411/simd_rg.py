@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Specialize portable PRE for SIMD reduced-grid graphs that bypass POST."""
+"""Specialize portable SIMD PRE for reduced grids and direct depth reads."""
 import hashlib
 import re
 import subprocess
@@ -20,7 +20,26 @@ def generate(directory, kernels, *, inline_color=False):
         from fsr411.input_sanitize import sanitize_msl
         source = sanitize_msl(inline_rg_color(source, (directory / "prepare_color.metal").read_text()))
         textures = [t for t in textures if t[1] != "r_prepared_color"]
-    path = directory / "pre_rg_simd.metal"
+    register(directory, kernels, "pre_rg_simd", source, dict(entry, textures=textures))
+
+
+def generate_depth(directory, kernels, *, lite, reduced):
+    base = "pre_rg_simd" if reduced else ("pre_tile_inline" if lite else "pre")
+    source = (directory / (base + ".metal")).read_text()
+    if source.count("texture2d<float> r_depth") != 1:
+        raise ValueError("Unexpected SIMD PRE depth binding")
+    source = source.replace("texture2d<float> r_depth", "depth2d<float, access::read> r_depth")
+    # Untiled Lite stores eight float4 intermediates and consumes their X channel.
+    source, vectors = re.subn(r"(float4 _\d+ = )(r_depth\.read\([^;]+\));", r"\1float4(\2);", source)
+    source, scalars = re.subn(r"(r_depth\.read\([^;]*?\))\.x\b", r"\1", source)
+    if (vectors, scalars) != ((8 if reduced else 0, 1) if lite else (0, 10)):
+        raise ValueError("Unexpected SIMD PRE depth reads")
+    name = "pre_rg_depth_simd" if reduced else "pre_depth_simd"
+    register(directory, kernels, name, source, kernels[base])
+
+
+def register(directory, kernels, name, source, entry):
+    path = directory / (name + ".metal")
     path.write_text(source)
     lib = path
     if entry["library"].endswith(".metallib"):
@@ -29,6 +48,6 @@ def generate(directory, kernels, *, inline_color=False):
                         *entry.get("metal_math_flags", []), "-c", path, "-o", air], check=True)
         subprocess.run(["xcrun", "metallib", air, "-o", lib], check=True)
     variant = dict(entry, library=lib.name, library_sha256=hashlib.sha256(lib.read_bytes()).hexdigest(),
-                   textures=textures)
-    variant["stage" if "stage" in entry else "name"] = "pre_rg_simd"
-    kernels["pre_rg_simd"] = variant
+                   source_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    variant["stage" if "stage" in entry else "name"] = name
+    kernels[name] = variant

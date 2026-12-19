@@ -40,6 +40,16 @@ class M5QualityTests(unittest.TestCase):
                         return directory, json.loads((directory / "bindings.json").read_text())
 
                     cache, default = compile_cache()
+                    depth_variants = ["pre_depth_simd"] if lite else []
+                    if lite and tier == 1080:
+                        depth_variants.append("pre_rg_depth_simd")
+                    for variant in depth_variants:
+                        entry = default["kernels"][variant]
+                        source = (cache / (variant + ".metal")).read_text()
+                        self.assertIn("depth2d<float, access::read> r_depth", source)
+                        self.assertFalse(entry.get("experimental_pre_tensor_projection"))
+                        self.assertTrue((cache / entry["library"]).is_file())
+                        self.assertEqual("rw_reprojected_color" in source, variant == "pre_depth_simd")
                     names = {"pre_tile", "pre_tile_inline"} if lite else {"pre"}
                     if lite or tier == 1080:
                         names.add("pre_depth")
