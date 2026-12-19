@@ -34,7 +34,7 @@ struct Config {
     float gridDiv = 0.0f;      // 0 = auto
     float filterWidth = 0.0f;  // 0 = auto
     uint32_t frameSkip = 0;    // 0 = off; 2, 3 or 4 = skip one in N
-    bool fastHistory = true;   // 10-bit RGB10A2 history (beta 2 default)
+    bool fastHistory = false;  // FP16 history by default, RGB10A2 for lower VRAM
     uint32_t skipRules = 0;    // 0 = auto, 1 = full (ghost+particle), 2 = light (ghost only)
     bool depth5Tap = true;     // Center + 4 corners instead of 3x3
     bool history5Tap = false;  // Opt in to the cross instead of the shipping 9 taps

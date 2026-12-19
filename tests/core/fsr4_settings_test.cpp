@@ -17,7 +17,7 @@
 static void check(bool condition,const char *message) {if(!condition) throw std::runtime_error(message);}
 static int profile() {int value=-1;fsr4_live_get_profile(&value);return value;}
 static int new_look() {int value=-1;fsr4_live_get_new_look(&value);return value;}
-static void check_grid(int enabled, float div, float width, int skip, int fastHistory = 1, int skipRules = 0) {
+static void check_grid(int enabled, float div, float width, int skip, int fastHistory = 0, int skipRules = 0) {
     int actualEnabled = -1, actualSkip = -1, actualFast = -1, actualRules = -1;
     float actualDiv = -1, actualWidth = -1;
     fsr4_live_get_lossy_grid(&actualEnabled);
@@ -233,7 +233,7 @@ int main(int argc,char **argv) {try {
             "lossy_grid_div=nan\nlossy_filter_width=inf\n", "profile=exact-fast\n"}) {
             write(path, fixture);
             poll();
-            check_grid(0, 0, 0, 0, 1, 0);
+            check_grid(0, 0, 0, 0, 0, 0);
         }
         write(path, "lossy_grid=0\nlossy_grid_div=5.0\nlossy_filter_width=1.0\nlossy_frame_skip=2\n");
         poll();

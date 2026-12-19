@@ -95,6 +95,7 @@ test-gpu: $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase
 # GPU suites run sequentially, even when the outer make uses -j. The native
 # suite requires an Apple family 10 GPU; test-fsr411-scalar is portable.
 test-fsr411-gpu:
+	python3 tests/fsr411/test_m5_quality.py
 	$(MAKE) test-fsr411-quantize
 	$(MAKE) test-fsr411-native
 	$(MAKE) test-fsr411-runtime
@@ -321,6 +322,26 @@ test-fsr411-mpp-fast: build/tests/fsr411_native_test build/tests/fsr411_mpp_spec
 	  test -f build/$$dir/fsr411_native_manifest.json || { echo "missing build/$$dir; import/generate models first"; exit 1; }; \
 	  build/tests/fsr411_native_test build/tests/fsr411_mpp_specialized.metallib build/$$dir --mpp-fast; \
 	  build/tests/fsr411_native_test build/tests/fsr411_mpp_fallback.metallib build/$$dir --mpp-fallback; \
+	done
+
+# Prebuild the same normal Quality caches as the on-demand native runtime.
+FSR41_CACHE_DIR ?= $(CURDIR)/build
+.PHONY: fsr41-quality
+fsr41-quality:
+	@set -e; for tier in 1080 2160; do \
+	  python3 tools/fsr411/compile_fsr411.py --builddir "$(FSR41_CACHE_DIR)" --res $$tier \
+	    --profile exact-fast --depth-inverted 1 --low-res-mv 1 --auto-exposure 0 \
+	    --optimize 1 --external-post-cnb 1 --post-cnb-alias 1; \
+	  python3 tools/fsr412/compile_fsr412.py --builddir "$(FSR41_CACHE_DIR)" --res $$tier \
+	    --depth-inverted 1 --low-res-mv 1 --auto-exposure 0 --optimize 1 --external-post-cnb 1; \
+	  python3 tools/fsr411/gen_fsr411_native.py --tier $$tier --preset normal --profile exact \
+	    --outdir "$(FSR41_CACHE_DIR)/fsr411_native_$$tier"; \
+	  python3 tools/fsr412/native_model.py --tier $$tier --preset normal --profile int8-lite \
+	    --outdir "$(FSR41_CACHE_DIR)/fsr412_native_$$tier"; \
+	done
+	@set -e; for model in full lite; do \
+	  python3 tools/fsr412/rg_heads_weights.py --model $$model --preset normal \
+	    --output "$(FSR41_CACHE_DIR)/rg_heads_$${model}_normal.bin"; \
 	done
 
 bench-fsr-m5: build/tests/fsr411_mpp_ab

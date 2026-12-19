@@ -380,13 +380,13 @@ void fast_history_and_toggle(GPU &gpu, bool lite) {
     auto frame = fixture(gpu.device);
     auto opts10 = options(lite);
     auto opts16 = options(lite);
-    opts16.reducedGrid.fastHistory = false;
+    opts10.reducedGrid.fastHistory = true;
     View v10, v16, vSwitch;
     for (unsigned index = 0; index < 4; ++index) {
         auto out10 = gpu.run(v10, frame, opts10, index);
         auto out16 = gpu.run(v16, frame, opts16, index);
         require(v10.rgActive && v10.rgFastHistory && v10.history.pixelFormat == MTLPixelFormatRGB10A2Unorm,
-                "default beta 2 history is not RGB10A2Unorm");
+                "explicit fast history is not RGB10A2Unorm");
         require(v16.rgActive && !v16.rgFastHistory && v16.history.pixelFormat == MTLPixelFormatRGBA16Float,
                 "fastHistory=false did not allocate RGBA16Float");
         const double db = psnr(out10, out16);

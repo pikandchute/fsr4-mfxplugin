@@ -38,6 +38,8 @@ def included(path: str) -> bool:
     # the development test suites and their recordings.
     if path in ("tests/anr/anr_live_test.mm", "tests/anr/anr_ui_test.mm", "tests/anr/anr_motion_test.mm", "tests/netal/netal_probe.mm"):
         return True
+    if path in ("tools/bench/stage_pre_projection.py", "tools/bench/wide_pre.py", "tools/bench/stage_wide_post.py"):
+        return True
     return not path.startswith(EXCLUDE_PREFIXES)
 
 

@@ -604,8 +604,8 @@ static void title_color(NSButton *button, NSColor *color) {
     self.fastHistory = [NSButton checkboxWithTitle:@"Lower VRAM (10-bit)" target:self action:@selector(changed:)];
     self.fastHistory.frame = NSMakeRect(202, y, 220, 20);
     title_color(self.fastHistory, NSColor.whiteColor);
-    self.fastHistory.toolTip = @"Recommended default: uses half the memory for frame history and runs a bit faster. "
-                               @"Uncheck only if you notice subtle color banding in dark scenes.";
+    self.fastHistory.toolTip = @"Uses half the memory for frame history. "
+                               @"Leave unchecked for the default FP16 history.";
     [v addSubview:self.fastHistory];
     y -= 36;
     self.gridLabel = label(@"Beta grid", 12, y + 4, 180, NO);

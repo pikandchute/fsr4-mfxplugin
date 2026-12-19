@@ -135,6 +135,8 @@ def metal_options(kernel, lite):
 
 def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
     manifest = json.loads((baseline / 'bindings.json').read_text())
+    # A manually staged benchmark must use its own kernels.
+    manifest.pop('m5_kernels', None)
     lite = manifest['version'] == '4.1.2'
     if lite:
         if manifest['lossy'] or not manifest['prepared_color'] or manifest.get('ultra_performance'):
@@ -156,7 +158,10 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
     if rg and not (wide and lite and manifest['key'].startswith('fsr412_1080_')):
         raise ValueError('--lite-rg requires --wide and a normal Lite 1080-tier cache')
     if wide:
-        from wide_pre import widen
+        if __package__:
+            from .wide_pre import widen, rg_projection
+        else:
+            from wide_pre import widen, rg_projection
         source = widen(source, manifest)
         kernel['experimental_wide_pre'] = True
     weights = pre_mpp_weights_k32(initializer, lite=lite)
@@ -186,7 +191,6 @@ def stage_cache(baseline, output, initializer, *, wide=False, rg=False):
             from fsr412.compile_fsr412 import register_inline_tiles
             register_inline_tiles(manifest['kernels'], cache)
         if rg:
-            from wide_pre import rg_projection
             import sys
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
             from fsr412.compile_fsr412 import reflect_bindings

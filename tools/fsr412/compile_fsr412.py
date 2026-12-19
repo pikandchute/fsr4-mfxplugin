@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse, fcntl, hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fsr411 import m5_quality
 from fsr412.optimization import (REVISION, POST_TILE_SIDE, inline_tile_color, input_color_cache, color_cache_source, pixelization_fix,
                                  ct2d_float_dot, post_color_tile, post_exposure, pre_quad_routing)
 from fsr412.model_data import initializer_for, patch_post_tail, load_lossy_initializer, patch_post_biases_by_tap
@@ -249,6 +250,7 @@ def main():
     ap.add_argument("--lossy",type=int,choices=(0,1),default=0)
     ap.add_argument("--new-look",type=int,choices=(0,1),default=0)
     ap.add_argument("--neural-tile-size",type=int,choices=(0,128,256,512,1024,2048),default=0)
+    ap.add_argument("--stock-shaders", action="store_true", help="Omit M5 wide kernels for baseline comparisons")
     a=ap.parse_args(); root=Path(a.root).resolve(); bdir=Path(a.builddir).resolve()
     if a.lossy and not a.external_post_cnb:
         raise ValueError("Lite Lossy requires the native/scalar/SIMD external CNB path")
@@ -282,6 +284,8 @@ def main():
     support_dir,support_manifest=support_bundle(root,bdir,a.colorspace,a.auto_exposure)
     digest=hashlib.sha256(json.dumps(vars(a),sort_keys=True).encode())
     extra=[init,Path(__file__).with_name("model_data.py"),Path(__file__).with_name("pre_opt.py")]
+    wide = m5_quality.eligible(key) and not a.stock_shaders
+    if wide:extra.extend(m5_quality.GENERATORS)
     if a.lossy:extra += [Path(__file__).with_name("lossy_shaders.py"),Path(__file__).with_name("lossy_weights.py"),
         root/"build/fsr412_lossy/import.json",root/"src/fsr41x/fsr412_neural_tile.h",Path(__file__).with_name("neural_tiling.py")]
     if a.new_look:extra.append(Path(__file__).with_name("new_look.py"))
@@ -294,7 +298,7 @@ def main():
     manifest_path=out/"bindings.json"
     if manifest_path.exists():
         previous=json.loads(manifest_path.read_text())
-        if previous.get("source_hash")==fingerprint and all(
+        if previous.get("source_hash")==fingerprint and (not wide or m5_quality.ready(out,previous)) and all(
                 (out/k["library"]).is_file() and (not k.get("literal_tables") or (out/k["literal_tables"]).is_file())
                 for k in previous.get("kernels",{}).values()):
             print(json.dumps({"dir":str(out),"key":key,"version":"4.1.2","model":"int8-lite","cached":True}))
@@ -401,6 +405,7 @@ def main():
         "new_look":bool(a.new_look),"new_look_revision":NEW_LOOK_REVISION if a.new_look else 0,
         "order":order,"kernels":kernels,"scratch_bytes":scratch,"initializer":str(init.resolve()),
         "initializer_sha256":hashlib.sha256(initializer).hexdigest(),"external_post_cnb":bool(a.external_post_cnb),"post_pixels_per_group":32,"geometry":{"pre":{"kind":"pre","tile":[16,16],"threads":[256,1,1]},"post":{"kind":"post","tile":[16,16],"threads":[256,1,1]}}}
+    if wide:m5_quality.generate(out,manifest,initializer)
     temporary=out/f".bindings.{os.getpid()}.json"
     temporary.write_text(json.dumps(manifest,indent=2)+"\n")
     temporary.replace(manifest_path)

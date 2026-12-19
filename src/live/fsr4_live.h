@@ -188,7 +188,7 @@ struct LossyGrid {
     float gridDiv = 0;
     float filterWidth = 0;
     int frameSkip = 0;
-    bool fastHistory = true;
+    bool fastHistory = false;
     int skipRules = 0; // 0 = auto, 1 = full, 2 = light
 
     static float in_range_or_auto(float value, float minimum, float maximum) {
@@ -225,7 +225,7 @@ struct LossyGrid {
         else if (!strcmp(key, "lossy_grid_div")) gridDiv = read_float(value, 2.25f, 5.0f);
         else if (!strcmp(key, "lossy_filter_width")) filterWidth = read_float(value, 1.f, 1.6f);
         else if (!strcmp(key, "lossy_frame_skip")) frameSkip = read_digit(value, "0234", 0);
-        else if (!strcmp(key, "lossy_fast_history")) fastHistory = read_digit(value, "01", 1) == 1;
+        else if (!strcmp(key, "lossy_fast_history")) fastHistory = read_digit(value, "01", 0) == 1;
         else if (!strcmp(key, "lossy_skip_rules")) skipRules = read_skip_rules(value, 0);
     }
 

@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+"""Check default M5 shader generation with the Metal toolchain and imported Lite weights."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from fsr411 import m5_quality
+from crossover.package_release import included
+
+
+class M5QualityTests(unittest.TestCase):
+    def test_release_generators(self):
+        for path in m5_quality.GENERATORS:
+            self.assertTrue(included(path.relative_to(ROOT).as_posix()), path)
+
+    def test_other_variants_stay_portable(self):
+        for key in ("fsr411_1080_di1_lm1_jm0_cs0_ae0_o1_fast_pc1_ca1",
+                    "fsr412_2160_di1_lm1_jm0_cs0_ae0_o1_up0_pc1_v5"):
+            self.assertTrue(m5_quality.eligible(key))
+            for flag in ("di1", "lm1", "jm0", "cs0", "ae0", "o1"):
+                self.assertFalse(m5_quality.eligible(key.replace(flag, flag[:-1] + str(1 - int(flag[-1])))))
+            self.assertFalse(m5_quality.eligible(key + "_px2"))
+
+    @unittest.skipUnless(sys.platform == "darwin" and (ROOT / "build/fsr412_model/lite-shaders").is_dir(),
+                         "requires Metal and imported Lite weights")
+    def test_default_stock_and_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for tier in (1080, 2160):
+                for lite in (False, True):
+                    model = "fsr412" if lite else "fsr411"
+                    cmd = [sys.executable, f"tools/{model}/compile_{model}.py", "--builddir", tmp,
+                           "--res", str(tier), "--depth-inverted", "1", "--optimize", "1",
+                           "--external-post-cnb", "1"]
+                    if not lite:
+                        cmd.extend(["--profile", "exact-fast", "--post-cnb-alias", "1"])
+
+                    def compile_cache(*options):
+                        result = json.loads(subprocess.check_output(cmd + list(options), cwd=ROOT))
+                        directory = Path(result["dir"])
+                        return directory, json.loads((directory / "bindings.json").read_text())
+
+                    cache, default = compile_cache()
+                    names = {"pre_tile", "pre_tile_inline"} if lite else {"pre"}
+                    if lite and tier == 1080:
+                        names.add("pre_rg")
+                    self.assertEqual(set(default["m5_kernels"]), names | {"post_wide"})
+                    for stage in names:
+                        self.assertTrue(default["m5_kernels"][stage]["experimental_pre_tensor_projection"])
+                    self.assertTrue(m5_quality.ready(cache, default))
+                    self.assertNotIn("post_wide", default["kernels"])
+                    self.assertFalse(default["kernels"]["pre"].get("experimental_pre_tensor_projection"))
+                    if tier == 1080:
+                        (cache / "m5/post_wide.bin").write_bytes(b"invalid")
+                        self.assertFalse(m5_quality.ready(cache, default))
+                        self.assertTrue(m5_quality.ready(cache, compile_cache()[1]))
+                        self.assertNotIn("m5_kernels", compile_cache("--stock-shaders")[1])
+                        self.assertTrue(m5_quality.ready(cache, compile_cache()[1]))
+
+
+if __name__ == "__main__":
+    unittest.main()

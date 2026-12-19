@@ -218,6 +218,7 @@ def gaussian(source, is_lite):
 
 def stage(base, output):
     manifest = json.loads((base / 'bindings.json').read_text())
+    manifest.pop('m5_kernels', None)
     is_lite = manifest['version'] == '4.1.2'
     variant = 'up0_pc1_v5' if is_lite else 'fast_pc1_ca1'
     model = '412' if is_lite else '411'

@@ -17,6 +17,9 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
     NSError *e=nil;
     auto lib=[device_ newLibraryWithURL:[NSURL fileURLWithPath:ns(dir+"/"+utf8(entry[@"library"]))] error:&e];
     auto fn=lib?[lib newFunctionWithName:entry[@"entry"]]:nil;
+    // Metal rejects a nil descriptor function before the pipeline call can
+    // report failure. Let callers fall back when an optional library is absent.
+    if (!fn) {error=std::string(family)+" missing function for "+stage;return false;}
     NSArray *wg=entry[@"wgsize"];if(wg.count!=3) {error=wgError;return false;}
     k.threads=MTLSizeMake([wg[0] unsignedIntValue],[wg[1] unsignedIntValue],[wg[2] unsignedIntValue]);
     if(descriptorPso) {
@@ -24,8 +27,8 @@ bool load_kernel_entry(const std::string &dir,NSDictionary *entry,const std::str
         descriptor.computeFunction=fn;
         descriptor.maxTotalThreadsPerThreadgroup=k.threads.width*k.threads.height*k.threads.depth;
         descriptor.threadGroupSizeIsMultipleOfThreadExecutionWidth=descriptor.maxTotalThreadsPerThreadgroup%32u==0;
-        k.pso=fn?[device_ newComputePipelineStateWithDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:&e]:nil;
-    } else if(fn) k.pso=[device_ newComputePipelineStateWithFunction:fn error:&e];
+        k.pso=[device_ newComputePipelineStateWithDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:&e];
+    } else k.pso=[device_ newComputePipelineStateWithFunction:fn error:&e];
     if(!k.pso) {error=std::string(family)+" pipeline "+stage+": "+metal_error(e);return false;}
     if(NSString *tables=entry[@"literal_tables"]) {
         NSData *bytes=[NSData dataWithContentsOfFile:ns(dir+"/"+utf8(tables))];
@@ -94,6 +97,36 @@ void load_wide_post(Session &s, const std::string &key, NSDictionary *entry) {
     if (cb.status == MTLCommandBufferStatusCompleted &&
         wide_post_layout(static_cast<const uint32_t *>(layout.contents)))
         s.kernels.emplace("post_wide", std::move(kernel));
+}
+
+// Keep the ordinary kernels available on disk for older GPUs and incomplete
+// caches. Load the matching PRE set only after the wide layout probe succeeds.
+void load_m5_quality(Session &s, const std::string &key, NSDictionary *entries) {
+    if (!supportsApple10_ || ![entries isKindOfClass:NSDictionary.class]) return;
+    const auto dir = key + "/m5";
+    load_wide_post(s, dir, entries[@"post_wide"]);
+    if (!s.kernels.count("post_wide")) return;
+
+    auto load = [&](const std::string &stage) {
+        NSDictionary *entry = entries[ns(stage)];
+        if (![entry isKindOfClass:NSDictionary.class] ||
+            ![entry[@"library"] isEqual:ns(stage + ".metallib")] ||
+            ![entry[@"literal_tables"] isEqual:@"pre.projection-k32.bin"]) return false;
+        Kernel k;
+        std::string detail;
+        if (!load_kernel_entry(buildDir_ + "/" + dir, entry, stage, "M5 PRE", "missing threads", k, detail) ||
+            !k.preTensorProjection || k.threads.width != 256 || k.threads.height != 1 || k.threads.depth != 1 ||
+            k.pso.threadExecutionWidth != 32 || k.pso.maxTotalThreadsPerThreadgroup < 256 ||
+            k.literalTables.length != 1024 ||
+            ![entry[@"literal_tables_sha256"] isEqual:ns(sha256_bytes(k.literalTables.contents,
+                                                                     k.literalTables.length))]) return false;
+        s.kernels.emplace(stage, std::move(k));
+        return true;
+    };
+    if (s.modelLite ? (load("pre_tile") && load("pre_tile_inline") && (s.tier != 1080 || load("pre_rg")))
+                    : load("pre")) return;
+    for (auto name : {"pre", "pre_tile", "pre_tile_inline", "pre_rg", "post_wide"})
+        s.kernels.erase(name);
 }
 
 Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &o,Kernels kind,std::string &error) {
@@ -194,7 +227,11 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
         for(int n:{1,2,3,4,13})if(!s->native.count(n)) {error="incomplete FSR 4.1.2 native graph";return nullptr;}
     }
     NSDictionary *entries=manifest[@"kernels"];
+    if (kind == Kernels::Mpp && mpp_tuning_enabled() && !lossy && s->preparedColor &&
+        !o.ultraPerformance && !o.pixelFix && tier <= 2160)
+        load_m5_quality(*s, key, manifest[@"m5_kernels"]);
     for(NSString *name in entries) {
+        if (s->kernels.count(utf8(name))) continue;
         NSDictionary *entry=entries[name];Kernel k;const std::string stage=utf8(name);
         if (stage == "pre_rg" && (lossy || tier != 1080 || !s->preparedColor ||
                 ![entry[@"experimental_pre_tensor_projection"] boolValue] || !entry[@"literal_tables"])) {

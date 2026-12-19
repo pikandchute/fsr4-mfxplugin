@@ -2,7 +2,7 @@
 
 The experimental Metal 4 shader replaces the 32-term FP16 scalar projection with one 8 × 16 × 32 tensor multiply and FP32 output on Apple GPU family 10. It preserves the bias, INT8 conversion, and scratch address formulas. Complete 16 × 16 workgroups use the tensor path. Partial workgroups keep the scalar path. Full Reduced Grid uses the Full shader and initializer at the internal grid size. Lite uses the same tensor helper with its own weights and tiled PRE shader.
 
-The shader is enabled by explicitly staging a separate cache. The stock compiler and application defaults continue to use scalar PRE.
+Current eligible M5 builds include wide tensor PRE and wide POST automatically. The commands below use `--stock-shaders` to reproduce the historical scalar baseline before staging the original single-multiply experiment.
 
 ## M5 results on v4.7
 
@@ -50,10 +50,10 @@ First import the standard Lite model and shader sources into the checkout's buil
 
 ```sh
 for tier in 1080 2160; do
-    python3 tools/fsr411/compile_fsr411.py --root . --builddir build --res "$tier" \
+    python3 tools/fsr411/compile_fsr411.py --stock-shaders --root . --builddir build --res "$tier" \
         --depth-inverted 1 --low-res-mv 1 --auto-exposure 0 --optimize 1 \
         --profile exact-fast --external-post-cnb 1 --post-cnb-alias 1
-    python3 tools/fsr412/compile_fsr412.py --root . --builddir build --res "$tier" \
+    python3 tools/fsr412/compile_fsr412.py --stock-shaders --root . --builddir build --res "$tier" \
         --depth-inverted 1 --low-res-mv 1 --auto-exposure 0 --optimize 1 --external-post-cnb 1
     python3 tools/fsr411/gen_fsr411_native.py --tier "$tier" --preset normal --profile exact \
         --outdir "build/fsr411_native_$tier"

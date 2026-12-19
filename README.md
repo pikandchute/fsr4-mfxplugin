@@ -80,7 +80,7 @@ More: [CrossOver details](docs/CROSSOVER.md)
 | **Quality → Performance** | Picks a processing mode: Exact, Lossy, **Lite (default)**, Lite Lossy. Applies on release |
 | **Pixelization fix** | Separate checkbox and strength slider for Lite |
 | **Preserve fine details** | Default-on detail preservation (`new-look`) for thin lines and particles in full-grid Lite Lossy ([limits](docs/FSR412_NEW_LOOK.md)) |
-| **Fast Beta mode** | Opt-in Reduced-Grid Beta 3 for Lossy modes: 10-bit **Lower VRAM** default, **Beta grid** (`Quality /2.5 · Auto · Fast /3.5 · Max /5`), **Frame skip** (`Off · 1 of 4 · 1 of 3 · 1 of 2`), **Skip quality** (`Auto · High · Fast`), dark-edge fix, any upscale ratio (including Native AA), display-res & jittered MVs, non-linear SDR, Lite Ultra Performance, and up to 5K |
+| **Fast Beta mode** | Opt-in Reduced-Grid Beta 3 for Lossy modes: FP16 history by default, optional 10-bit **Lower VRAM**, **Beta grid** (`Quality /2.5 · Auto · Fast /3.5 · Max /5`), **Frame skip** (`Off · 1 of 4 · 1 of 3 · 1 of 2`), **Skip quality** (`Auto · High · Fast`), dark-edge fix, any upscale ratio (including Native AA), display-res & jittered MVs, non-linear SDR, Lite Ultra Performance, and up to 5K |
 | **MetalFX · ANR 2x · ANR 3x** | Frame generation engine, switchable live |
 | **VSync** (`Game · Force On · Force Off`) | Overrides macOS `CAMetalLayer.displaySyncEnabled` live (useful when DLSS FG disables VSync in-game) |
 | **FPS limit** (`Off · Auto VRR · 60 · 90 · 120`) | Precision frame pacer before `nextDrawable`; **Auto VRR** caps just below display refresh (116 on 120 Hz ProMotion, 138 on 144 Hz FreeSync, 58 on 60 Hz) and engages VSync across 1x/2x/3x FG |
@@ -137,6 +137,14 @@ Output: PNG previews, RGBA16F `.bin` files and `run.json`.
 - `--temporal-quality 1` enables fine motion and persistent-change repairs for `lossy2`; `2` adds fast Wave32 notes.
 
 ---
+
+### M5 Quality shaders
+
+Full Exact Fast, Lite and their Reduced Grid paths build [PR #46](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos/pull/46) kernels automatically for eligible 1080 and 2160 cache tiers. Run `make fsr41-quality` to prebuild both tiers, native weights and RG heads after importing Lite. On-demand builds use the same compilers.
+
+The M5 path uses wide tensor PRE, specialized Lite RG PRE and wide POST for standard models. It requires linear color, manual exposure, reversed depth and non-jittered render-resolution motion vectors. The runtime checks hardware, tensor layout and frame geometry. Portable kernels remain available. RG defaults to FP16 history, nine history taps and no frame skipping. Explicit lower-VRAM settings still select 10-bit history.
+
+Use `--stock-shaders` with either shader compiler in a separate build directory to measure the portable PRE and original POST on the same MPP network. Tensor accumulation and filter rounding can change pixels and temporal history.
 
 ## 07 / Tests
 

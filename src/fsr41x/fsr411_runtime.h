@@ -1762,7 +1762,11 @@ private:
         if (externalPost && !load_native(*s,o.allowCompile,kind,error)) return nullptr;
         NSDictionary *entries=manifest[@"kernels"];
         const bool descriptorPso=kind==Kernels::Mpp && mpp_tuning_enabled();
+        if (descriptorPso && s->postCnbAlias && s->profile == Profile::ExactFast &&
+            !s->ultraPerformance && s->postPixelsPerGroup == 16 && tier <= 2160)
+            load_m5_quality(*s, key, manifest[@"m5_kernels"]);
         for (NSString *name in entries) {
+            if (s->kernels.count(utf8(name))) continue;
             NSDictionary *entry=entries[name];
             // Native stages never execute the generated scalar shader. Avoid
             // compiling unused PSOs (and their large constant-folding graphs).

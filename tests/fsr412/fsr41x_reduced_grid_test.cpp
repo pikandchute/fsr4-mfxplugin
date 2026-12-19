@@ -67,7 +67,7 @@ void test_mpp_heads_table() {
 void test_settings() {
     const Config cfg;
     check(!cfg.enabled && cfg.gridDiv == 0 && cfg.filterWidth == 0 && cfg.frameSkip == 0, "default settings");
-    check(cfg.fastHistory && cfg.skipRules == 0, "beta 2 fast history and skip rules defaults");
+    check(!cfg.fastHistory && cfg.skipRules == 0, "FP16 history and skip rules defaults");
     check(cfg.depth5Tap && !cfg.history5Tap && !cfg.useColorTile, "shipping D5/H9 sampling");
     check(kDefaultMotionClampGate == 0.08f && kFastHistoryStoreBias == 0.00034f, "motion clamp & fast history bias");
 
@@ -221,7 +221,7 @@ void test_geometry() {
         check(geom.gw == test.gw && geom.gh == test.gh && geom.iw == test.iw && geom.ih == test.ih, test.name);
         check(geom.netTier == test.tier && geom.effectiveDiv == test.div && geom.effectiveKu == test.ku, test.name);
         check(geom.usePreTonemapped == use_pretonemapped(test.ow, test.oh, test.rw, test.rh), test.name);
-        check(geom.fastHistory && !geom.nonLinear && !geom.nativeAA && !geom.coarsenedAbove4K, test.name);
+        check(!geom.fastHistory && !geom.nonLinear && !geom.nativeAA && !geom.coarsenedAbove4K, test.name);
     }
 
     // Beta 2: above-4K coarsening caps gw<=1916, gh<=1080 to fit tier 2160 scratch buffers.

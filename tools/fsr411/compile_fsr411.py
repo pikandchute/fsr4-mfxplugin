@@ -23,6 +23,7 @@ if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
 from fsr402.compile_variant import build_shadow_tree, parse_signature, patch_spv, wgsize
+from fsr411 import m5_quality
 from fsr411.portability import apply_portability_fixes
 from fsr411.fsr411_msl import buffer_integer_constants
 from fsr411.lossy import apply_hlsl_lossy
@@ -236,6 +237,12 @@ def build(args) -> dict:
     output = builddir / key
     output.mkdir(parents=True, exist_ok=True)
     shared_digest = input_hash(root, {})
+    wide = m5_quality.eligible(key) and not getattr(args, "stock_shaders", False)
+    if wide:
+        digest = hashlib.sha256()
+        for path in [*m5_quality.GENERATORS, root / "third_party/fsr411/initializers.bin"]:
+            digest.update(path.read_bytes())
+        options["m5_generator"] = digest.hexdigest()
     source_digest = hashlib.sha256((shared_digest + json.dumps(options, sort_keys=True)).encode()).hexdigest()
     manifest_path = output / "bindings.json"
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
@@ -354,7 +361,7 @@ def build(args) -> dict:
         stages.append({"name": "post_mpp", "index": -1, "source": "post_mpp.hlsl"})
     toolroot = root / "tools/bin"
     kernels = previous.get("kernels", {})
-    def save_manifest():
+    def save_manifest(m5=None):
         result = {**options, "key": key, "source_hash": source_digest,
                   "scratch_bytes": imported["scratch_arena"]["size"],
                   "post_pixels_per_group": POST_PIXELS_PER_GROUP if args.optimize and args.external_post_cnb else 32,
@@ -364,6 +371,8 @@ def build(args) -> dict:
                   "kernels": kernels}
         if args.external_post_cnb:
             result["post_cnb_layout"] = post_cnb_layout(tier, alias_post_cnb)
+        if m5:
+            result["m5_kernels"] = m5
         temp = manifest_path.with_suffix(".tmp")
         temp.write_text(json.dumps(result, indent=2) + "\n")
         temp.replace(manifest_path)
@@ -498,6 +507,11 @@ def build(args) -> dict:
             shutil.copyfile(file, cache / file.name)
         (cache / "binding.json").write_text(json.dumps(kernels[name], indent=2) + "\n")
         save_manifest()
+    if wide and len(kernels) == len(stages):
+        manifest = json.loads(manifest_path.read_text())
+        if not m5_quality.ready(output, manifest):
+            m5_quality.generate(output, manifest, (root / "third_party/fsr411/initializers.bin").read_bytes())
+            save_manifest(manifest["m5_kernels"])
     return {"dir": str(output), "key": key, "version": "4.1.1", "kernels": len(kernels),
             "complete": len(kernels) == len(stages), "source_hash": source_digest}
 
@@ -515,6 +529,7 @@ def main():
         parser.add_argument("--" + flag, type=int, choices=(0, 1), default=default)
     parser.add_argument("--temporal-quality", type=int, choices=(0,1,2), default=0)
     parser.add_argument("--colorspace", type=int, choices=range(4), default=0)
+    parser.add_argument("--stock-shaders", action="store_true", help="Omit M5 wide kernels for baseline comparisons")
     parser.add_argument("--only", nargs="+")
     try:
         args = parser.parse_args()

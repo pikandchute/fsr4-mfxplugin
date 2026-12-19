@@ -191,7 +191,7 @@ int main() { @autoreleasepool { try {
     require(read_new_look(), "grid edit discarded saved new-look");
     require(write_settings(.4f, false, 7, true, .7f, -1, 0, 0, 0, 0, 1, 0), "cannot restore Auto/Off");
     check_grid(false, 0, 0, 0);
-    require(read_lossy_grid().fastHistory && read_lossy_grid().skipRules == 0, "beta 2 defaults not restored");
+    require(read_lossy_grid().fastHistory && read_lossy_grid().skipRules == 0, "explicit 10-bit history setting lost");
     unlink(dist_path("fg-settings.conf").c_str());
     unlink(dist_path("panel.conf").c_str());
     rmdir((g_root + "/dist/crossover").c_str()); rmdir((g_root + "/dist").c_str());
