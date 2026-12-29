@@ -286,7 +286,8 @@ void test_reversed_depth_ties() {
 void test_inline_resolve() {
     Config cfg;
     cfg.enabled = true;
-    for (bool lite : {false, true}) {
+    for (bool lite : {false, true}) for (bool five : {false, true}) {
+        cfg.history5Tap = five;
         auto fits = [&](unsigned rw, unsigned rh, unsigned ow, unsigned oh, int cs = 0) {
             auto g = compute(rw, rh, ow, oh, cs, lite, cfg);
             return inline_resolve(cfg, g, rw, rh, ow, oh);

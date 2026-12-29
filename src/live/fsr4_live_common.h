@@ -87,6 +87,9 @@ inline bool apply_live_lossy_grid(fsr411::Options &o, bool eligibleProfile, std:
     fsr4_live_get_lossy_grid_params(&div, &width, &skip);
     fsr4_live_get_lossy_grid_beta2(&fastHistory, &skipRules);
     grid.enabled = true;
+#if defined(FSR4_UPSCALER_PLUGIN) && defined(FSR4_PLUGIN_RG_H5) && FSR4_PLUGIN_RG_H5
+    grid.history5Tap = true;
+#endif
     grid.gridDiv = fsr41x_rg::clamp_grid_div(div);
     grid.filterWidth = fsr41x_rg::clamp_filter_width(width);
     grid.frameSkip = fsr41x_rg::sanitize_frame_skip(skip);

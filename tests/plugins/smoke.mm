@@ -57,6 +57,14 @@ static void checkPacking(NSData *input, bool lite, bool ultra, bool reduced, con
                 [ns(graph + "/m5") stringByAppendingPathComponent:entry[@"library"]]];
             require(source.length && matches(source.bytes, source.length, [entry[@"library_sha256"] UTF8String]),
                     "M5 source mismatch");
+            if (!post && ![stage isEqualToString:@"pre_rg"]) {
+                NSString *shader = [[NSString alloc] initWithData:source encoding:NSUTF8StringEncoding];
+                require([shader containsString:@"const float2 side = 0.5f *"] == !reduced,
+                        "unexpected factored history weights");
+                // Nine fractional samples plus the integer-motion shortcut.
+                require([shader componentsSeparatedByString:@"r_history_color.sample("].count == 11,
+                        "unexpected PRE history tap count");
+            }
             auto verify = [&](const auto &table) {
                 return matches(table.data(), table.size(), [entry[@"literal_tables_sha256"] UTF8String]);
             };

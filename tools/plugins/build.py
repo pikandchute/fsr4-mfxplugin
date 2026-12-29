@@ -10,12 +10,13 @@ import subprocess
 import tempfile
 
 from appcast import ACCOUNT, BUILD, settings
+from history9 import factor_standard_pre
 from resources import add_tiers, prepare
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build(assets, directory, *, lite, reduced, fixture=False):
+def build(assets, directory, *, lite, reduced, fixture=False, rg_history_5tap=True):
     family = "Lite" if lite else "Full"
     binary_name = family + ("RG" if reduced else "")
     output = directory / (binary_name + ".mfxplugin")
@@ -39,6 +40,8 @@ def build(assets, directory, *, lite, reduced, fixture=False):
         contents = plugin / "Contents"
         resources = contents / "Resources"
         shutil.copytree(assets, resources)
+        if not reduced:
+            factor_standard_pre(resources, lite=lite)
         catalog = json.loads((ROOT / "src/fsr41x/fsr4_weights.json").read_text())
         sources = json.loads((ROOT / "src/fsr41x/dll_sources.json").read_text())
         weights = []
@@ -64,6 +67,7 @@ def build(assets, directory, *, lite, reduced, fixture=False):
             "-DFSR4_LITE_ONLY=1" if lite else "-DFSR4_FULL_ONLY=1", "-DFSR4_UPSCALER_PLUGIN=1",
             f'-DFSR4_PLUGIN_ID="{plugin_id}"', f'-DFSR4_PLUGIN_MODEL="{model_id}"',
             f"-DFSR4_PLUGIN_PROFILE={profile}",
+            *(["-DFSR4_PLUGIN_RG_H5=1"] if reduced and rg_history_5tap else []),
             "src/plugins/FSR4Plugin.mm", "src/live/fsr4_live.mm",
             "src/fsr41x/fsr412_live.mm" if lite else "src/fsr41x/fsr411_live.mm",
             "-framework", "MetalFX", "-framework", "Metal", "-framework", "Foundation",
@@ -91,6 +95,8 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=ROOT / "build/plugins")
     parser.add_argument("--fixture", action="store_true", help="Use a test-only model ID for Full")
     parser.add_argument("--lite", action="store_true", help="Build Lite and Lite RG instead of Full")
+    parser.add_argument("--rg-history-5tap", action=argparse.BooleanOptionalAction, default=True,
+                        help="Use five history taps in RG resolve (default). Disable for nine taps.")
     args = parser.parse_args()
     if args.lite and args.fixture:
         parser.error("--fixture requires Full")
@@ -103,7 +109,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         resources = Path(tmp) / "Resources"
         prepare(resources, lite=args.lite)
-        build(resources, output, lite=args.lite, reduced=True)
+        build(resources, output, lite=args.lite, reduced=True, rg_history_5tap=args.rg_history_5tap)
         # RG uses a smaller network grid even for outputs above 4K.
         add_tiers(resources, (4320,), lite=args.lite)
         build(resources, output, lite=args.lite, reduced=False, fixture=args.fixture)

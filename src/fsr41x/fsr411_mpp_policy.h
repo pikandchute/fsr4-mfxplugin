@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Exact-safe M5 kernel upgrades for established cache dispatch contracts.
+// M5 kernel selection and dispatch contracts.
 #pragma once
 #include "fsr411_model.h"
 #include <cstring>
@@ -35,8 +35,11 @@ inline bool wide_post_fits(u32 rw, u32 rh, u32 width, u32 height, bool lite) {
     auto quality = [](u32 input, u32 output) {
         return input && 3ull * input <= 2ull * output && 2ull * output - 3ull * input <= 3;
     };
+    // At exactly 2x, Lite's 64x16 output tile needs 38x14 input
+    // samples including the halo, within its 49x17 allocation.
+    const bool lite2x = lite && rw && rh && 2ull * rw == width && 2ull * rh == height;
     return width % (lite ? 64u : 32u) == 0 && !(height & 1u) &&
-           quality(rw, width) && quality(rh, height);
+           (lite2x || (quality(rw, width) && quality(rh, height)));
 }
 
 struct MppDispatch {

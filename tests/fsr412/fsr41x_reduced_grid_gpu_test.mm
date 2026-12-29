@@ -234,8 +234,8 @@ void color_tiles(GPU &gpu, bool lite) {
     }
 }
 
-void history_sampling(GPU &gpu, bool lite) {
-    auto frame = fixture(gpu.device);
+void history_sampling(GPU &gpu, bool lite, bool quality) {
+    auto frame = quality ? fixture(gpu.device, 128, 80, 192, 120) : fixture(gpu.device);
     auto defaults = options(lite);
     auto h9 = defaults;
     auto h5 = defaults;
@@ -672,7 +672,8 @@ int main(int argc, char **argv) {
             std::printf("%s / %s RG on %s\n", argc == 3 ? "Metal 4" : "classic", lite ? "Lite" : "Full", gpu.device.name.UTF8String);
             cadence_and_quality(gpu, lite);
             color_tiles(gpu, lite);
-            history_sampling(gpu, lite);
+            history_sampling(gpu, lite, false);
+            history_sampling(gpu, lite, true);
             tiny_feature_motion(gpu, lite);
             direct_gradient(gpu, lite);
             sharpening_and_exposure(gpu, lite);

@@ -34,11 +34,15 @@ Standard Full and Lite support outputs up to **7680×4320**. The runtime selects
 
 Full Exact Fast, Lite and their Reduced Grid paths build [PR #46](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos/pull/46) kernels automatically for eligible 1080 and 2160 cache tiers. Run `make fsr41-quality` to prebuild both tiers, native weights and RG heads after importing Lite. On-demand builds use the same compilers.
 
-The M5 path uses wide tensor PRE, specialized Lite RG PRE and wide POST for standard models. It requires linear color, manual exposure, reversed depth and non-jittered render-resolution motion vectors. The runtime checks hardware, tensor layout and frame geometry. Portable kernels remain available. RG defaults to FP16 history, nine history taps and no frame skipping. Standalone live builds support `FSR4_LOSSY_FAST_HISTORY=1` for 10-bit history. Plugins ignore process-wide overrides and select MPP on supported M5 hardware or SIMD on earlier Apple GPUs.
+The M5 path uses wide tensor PRE, specialized Lite RG PRE and wide POST for standard models. It requires linear color, manual exposure, reversed depth and non-jittered render-resolution motion vectors. The runtime checks hardware, tensor layout and frame geometry. Portable kernels remain available. RG defaults to FP16 history and no frame skipping. Standalone builds use nine history taps. Standalone live builds support `FSR4_LOSSY_FAST_HISTORY=1` for 10-bit history. Plugins ignore process-wide overrides and select MPP on supported M5 hardware or SIMD on earlier Apple GPUs.
 
-Full RG skips unused reprojection and shares an 18×18 depth tile when the render and network grids match. Both RG models compute inline color bounds in half precision. Standard Lite and 1080-tier Full can read eligible Depth32Float inputs directly. For Lite with auto-exposure, the build also includes inline color conversion for Quality and Native AA. See the [paired M5 measurements](docs/benchmarks/m5-pr46-retests.md).
+Full RG skips the unused reprojected-color write and shares an 18×18 depth tile when the render and network grids match. Both RG models compute inline color bounds in half precision. Standard Lite and 1080-tier Full can read eligible Depth32Float inputs directly. For Lite with auto-exposure, the build also includes inline color conversion for Quality and Native AA. See the [paired M5 measurements](docs/benchmarks/m5-pr46-retests.md).
 
 Use `--stock-shaders` with either shader compiler in a separate build directory to measure the portable PRE and original POST on the same MPP network. Tensor accumulation and filter rounding can change pixels and temporal history.
+
+Standard Full and Lite plugins factor the Catmull-Rom weights in M5 Quality PRE. The filter keeps all nine bilinear history samples and the integer-motion shortcut. Floating-point rounding can change output pixels and temporal history.
+
+Build 9 enables wide POST for eligible exact 2× Lite inputs on M5. Full RG and Lite RG use five-tap display history by default, including inline resolve. Network PRE retains nine taps. Use `--no-rg-history-5tap` with `tools/plugins/build.py` to compare against nine-tap resolve. See [Build 9 timings and image checks](docs/benchmarks/plugins-9.md).
 
 ### Pre-M5 SIMD optimizations
 

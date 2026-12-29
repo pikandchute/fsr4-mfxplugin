@@ -37,7 +37,7 @@ struct Config {
     bool fastHistory = false;  // FP16 history by default, RGB10A2 for lower VRAM
     uint32_t skipRules = 0;    // 0 = auto, 1 = full (ghost+particle), 2 = light (ghost only)
     bool depth5Tap = true;     // Center + 4 corners instead of 3x3
-    bool history5Tap = false;  // Opt in to the cross instead of the shipping 9 taps
+    bool history5Tap = false;  // Standalone default. RG plugins select the five-tap cross.
     bool useColorTile = false; // Threadgroup color cache in the final pass
 };
 
@@ -211,14 +211,15 @@ inline Geometry compute(uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh,
 
 // Seven output steps span at most 4 2/3 render pixels at Quality.
 // Rounding adds at most one, so an 8-wide tile covers all centers plus
-// a one-pixel halo on each side. Keep the measured grid and filter defaults.
+// a one-pixel halo on each side. Both history filters sample a separate
+// texture, so the history tap count does not affect the color tile footprint.
 inline bool inline_resolve(const Config &cfg, const Geometry &g, uint32_t rw, uint32_t rh,
                            uint32_t ow, uint32_t oh) {
     auto quality = [](uint32_t input, uint32_t output) {
         return 3ull * input <= 2ull * output && 2ull * output - 3ull * input <= 3;
     };
     return g.active && g.usePreTonemapped && !cfg.frameSkip && !cfg.useColorTile &&
-           !cfg.history5Tap && cfg.gridDiv == 0 && cfg.filterWidth == 0 &&
+           cfg.gridDiv == 0 && cfg.filterWidth == 0 &&
            // Bound the positive cross-term exponent even on tiny grids.
            g.iw * g.effectiveKu <= 1.5f * rw && g.ih * g.effectiveKu <= 1.5f * rh &&
            quality(rw, ow) && quality(rh, oh);

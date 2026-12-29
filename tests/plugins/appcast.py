@@ -44,6 +44,7 @@ def check(directory, name, tmp, verify):
         for entry in z.infolist():
             path = Path(entry.filename)
             assert path.parts[0] == bundle.name and ".." not in path.parts
+            assert path.suffix.lower() not in {".mlmodelc", ".mlpackage", ".mlmodel", ".bin"}
             assert stat.S_IFMT(entry.external_attr >> 16) in (stat.S_IFREG, stat.S_IFDIR)
             assert not path.name.startswith("._") and path.name not in (".DS_Store", "__MACOSX")
     subprocess.run(["ditto", "-x", "-k", archive, tmp], check=True)

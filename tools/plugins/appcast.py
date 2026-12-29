@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUILD = "8"
+BUILD = "9"
 ACCOUNT = "io.github.pikandchute.fsr4-mfxplugin"
 PUBLIC_KEY = "sge5SE8Li89M234M0m0fx3gFY4X1JAoTuvWXjTPk1uE="
 RELEASES = "https://github.com/pikandchute/fsr4-mfxplugin/releases"
@@ -61,6 +61,8 @@ def archive_bundle(bundle, archive):
         for path in sorted(bundle.rglob("*")):
             if path.is_symlink() or not (path.is_file() or path.is_dir()):
                 raise ValueError(f"Unsafe archive entry {path}")
+            if path.suffix.lower() in {".mlmodelc", ".mlpackage", ".mlmodel", ".bin"}:
+                raise ValueError(f"Local model assets cannot ship in a plugin release: {path}")
             if path.name in (".DS_Store", "__MACOSX", "Icon\r") or path.name.startswith("._"):
                 raise ValueError(f"Remove Finder metadata before signing {path}")
             output.write(path, path.relative_to(bundle.parent))

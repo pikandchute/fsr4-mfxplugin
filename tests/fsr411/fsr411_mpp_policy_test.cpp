@@ -9,6 +9,12 @@ int main() {
     assert(wide_post_fits(1280,720,1920,1080,true));
     assert(wide_post_fits(1706,960,2560,1440,false));
     assert(!wide_post_fits(960,540,1920,1080,false));
+    assert(wide_post_fits(960,540,1920,1080,true));
+    assert(wide_post_fits(1280,720,2560,1440,true));
+    assert(!wide_post_fits(944,540,1888,1080,true));
+    assert(!wide_post_fits(960,720,1920,1080,true));
+    assert(!wide_post_fits(961,540,1920,1080,true));
+    assert(!wide_post_fits(0,0,0,0,true));
     assert(!wide_post_fits(1281,720,1920,1080,true));
     assert(!wide_post_fits(1258,720,1888,1080,true));
     assert(!wide_post_fits(1280,719,1920,1079,false));
