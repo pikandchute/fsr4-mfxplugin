@@ -1024,7 +1024,7 @@ private:
     id<MTLSamplerState> sampler_ = nil;
     id<MTLTexture> exposureOne_ = nil;
     // Simd probe result per Runtime (one device): -1 unknown, 0 failed, 1 ok.
-    int simdVerified_ = -1, winogradVerified_ = -1, simdFp32_ = -1;
+    int simdVerified_ = -1, winogradVerified_ = -1, simdFp32_ = -1, simdRoundVerified_ = -1;
     int mppEnabled_ = -1;
     std::map<std::pair<int,bool>,uint32_t> mppVerified_; // tiled no-compile source may be an older revision
     bool simdFailed_ = false;
@@ -1147,6 +1147,30 @@ private:
                                       !strcasecmp(setting, "off") || !strcasecmp(setting, "no")));
         }
         return simdFp32_ == 1;
+    }
+    bool verify_simd_rounding(id<MTLLibrary> lib) {
+        if (simdRoundVerified_ >= 0) return simdRoundVerified_ == 1;
+        simdRoundVerified_ = 0;
+        auto fn = [lib newFunctionWithName:@"fsr411_simd_round_probe"];
+        if (!fn) return false; // Older prepared shader.
+        NSError *error = nil;
+        auto pipeline = [device_ newComputePipelineStateWithFunction:fn error:&error];
+        auto errors = [device_ newBufferWithLength:sizeof(uint32_t) options:MTLResourceStorageModeShared];
+        if (!pipeline || !errors) return false;
+        *(uint32_t *)errors.contents = 0;
+        auto cb = [[device_ newCommandQueue] commandBuffer];
+        auto enc = [cb computeCommandEncoder];
+        if (!enc) return false;
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:errors offset:0 atIndex:0];
+        [enc dispatchThreads:MTLSizeMake(1u << 18,4,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        [enc endEncoding]; [cb commit]; [cb waitUntilCompleted];
+        if (cb.status != MTLCommandBufferStatusCompleted || *(uint32_t *)errors.contents) {
+            fsr4_logf("FSR 4.1 simd: half rounding probe failed, keeping rint");
+            return false;
+        }
+        simdRoundVerified_ = 1;
+        return true;
     }
     // Proven stages worth converting, per SIMD kernel. Measured on Apple M4
     // Max with paired in-process A/B (fsr411_simd_bench --ab-fp32 --fp32-mask):
@@ -1699,6 +1723,7 @@ private:
         // that pass the per-pass lossless bound gate. DS blocks stay direct.
         // CT64 stays direct: its Winograd variant measured 11-15% slower on
         // Apple M4 Max (fsr411_simd_bench, 1080 and 2160 tiers).
+        const bool halfRound = useSimd && simd_fp32_enabled() && verify_simd_rounding(lib);
         const bool winogradDevice=useSimd && verify_winograd(lib);
         std::vector<_Float16> transformed;
         std::map<std::string,id<MTLComputePipelineState>> states;
@@ -1758,8 +1783,11 @@ private:
                     if (winogradNf64) np.threads=64u;
                 } else fsr4_logf("FSR 4.1 simd: pass %s keeps direct 3x3 (Winograd bound %u >= 2^24 or invalid)",utf8(key).c_str(),bound);
             }
-            if (useSimd && ![entry[@"kind"] isEqual:@"ds"] && simd_fp32_enabled())
-                np.fp32Epilogues=prove_fp32_epilogues(weights.bytes,weights.length,np.parameters,s.modelLite)&simd_fp32_policy(name);
+            if (useSimd && ![entry[@"kind"] isEqual:@"ds"] && simd_fp32_enabled()) {
+                np.fp32Epilogues = halfRound
+                    ? prepare_simd_rounding(weights.bytes,weights.length,np.parameters,s.modelLite,(_Float16 *)s.halfWeights.contents)
+                    : prove_fp32_epilogues(weights.bytes,weights.length,np.parameters,s.modelLite) & simd_fp32_policy(name);
+            }
             if([key intValue]==13 && !s.modelLite && !post_cnb_tensors_match_layout(np.parameters,s.scratchLayout)) {
                 error="native 4.1.1 POST CNB tensors do not match the scratch layout";return false;
             }
@@ -1793,7 +1821,7 @@ private:
         }
         if (useSimd) {
             unsigned count=0; for (const auto &n:s.native) count+=n.second.fp32Epilogues!=0;
-            if (count) fsr4_logf("FSR 4.1 simd: proven FP32 epilogues in %u of %zu neural passes",count,s.native.size());
+            if (count) fsr4_logf("FSR 4.1 simd: proven FP32 epilogues (%s) in %u of %zu neural passes",halfRound?"half rounding":"rint",count,s.native.size());
         }
         if(s.mppFastPasses) fsr4_logf("FSR INT8 MPP: register-only chains in %u of %zu neural passes",s.mppFastPasses,s.native.size());
         return s.nativeWeights && !s.native.empty();

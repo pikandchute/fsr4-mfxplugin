@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "../../src/fsr41x/fsr411_model.h"
+#include "../../src/fsr41x/fsr411_simd_weights.h"
 #include <array>
 #include <cfenv>
 #include <cmath>
@@ -64,6 +64,26 @@ int main() {
     lite.q[2].residualShift = 4;
     lite.q[1].rightShift = 10;
     equal(fsr411::prove_fp32_epilogues(blob.data(), blob.size(), lite, true), 0, "unsupported Lite shifts");
+    // Prepacked offsets must respect the two independent residual shifts.
+    std::array<_Float16, 1216> widened{};
+    auto split = p;
+    split.q[3].rightShift = 7;
+    const i32 bias = -96;
+    for (unsigned c : {0u, 8u})
+        std::memcpy(blob.data() + split.biases[2] + c * sizeof(i32), &bias, sizeof(bias));
+    equal(fsr411::prepare_simd_rounding(blob.data(), blob.size(), split, false, widened.data()),
+          expansionAndResidual | fsr411::kSimdHalfRound, "SIMD rounding flags");
+    for (unsigned c : {0u, 8u}) {
+        float offset;
+        std::memcpy(&offset, widened.data() + split.biases[2] + 2*c, sizeof(offset));
+        equal(offset == (c ? 1535.25f : 1534.5f), true, "SIMD prepacked bias");
+    }
+    const i32 nearLimit = (1 << 24) - 128 * 64;
+    std::memcpy(blob.data() + p.biases[2], &nearLimit, sizeof(nearLimit));
+    equal(fsr411::prove_fp32_epilogues(blob.data(), blob.size(), p), expansionAndResidual, "rint still fits");
+    equal(fsr411::prepare_simd_rounding(blob.data(), blob.size(), p, false, widened.data()),
+          fsr411::kFp32Expansion | fsr411::kSimdHalfRound, "offset would exceed exact FP32 range");
+    equal(fsr411::prepare_simd_rounding(blob.data(), 512, p, false, widened.data()), 0, "truncated SIMD tables");
     const i32 unsafeBias = (1 << 24) + 1;
     std::memcpy(blob.data() + p.biases[2], &unsafeBias, sizeof(unsafeBias));
     equal(fsr411::prove_fp32_epilogues(blob.data(), blob.size(), p), fsr411::kFp32Expansion, "FP32 rejects inexact bias");

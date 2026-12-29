@@ -46,7 +46,7 @@ test: test-input test-fsr411-math test-fsr411-layout test-fsr411-cache test-fsr4
 	python3 -m unittest discover -s tests -t . -p 'test_*.py'
 
 $(eval $(call compile_cpp,build/tests/input_contract_test,tests/core/input_contract_test.cpp))
-$(eval $(call compile_cpp,build/tests/fsr411_math_test,tests/fsr411/fsr411_math_test.cpp))
+$(eval $(call compile_cpp,build/tests/fsr411_math_test,tests/fsr411/fsr411_math_test.cpp,src/fsr41x/fsr411_model.h src/fsr41x/fsr411_simd_weights.h))
 $(eval $(call compile_cpp,build/tests/fsr411_scratch_layout_test,tests/fsr411/fsr411_scratch_layout_test.cpp,src/fsr41x/fsr411_scratch_layout.h,-Wextra -Werror))
 $(eval $(call compile_cpp,build/tests/fsr412_neural_tile_test,tests/fsr412/fsr412_neural_tile_test.cpp,src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr411_model.h,-Wextra -Werror))
 $(eval $(call compile_cpp,build/tests/fsr41x_reduced_grid_test,tests/fsr412/fsr41x_reduced_grid_test.cpp,src/fsr41x/fsr41x_reduced_grid.h,-Wextra -Werror))
@@ -324,6 +324,8 @@ test-fsr411-simd-winograd: build/tests/fsr411_winograd_weights_test build/tests/
 	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-compact-ds; \
 	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-fp32; \
 	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-winograd-fp32; \
+	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-round; \
+	  build/tests/fsr411_native_test build/tests/fsr411_winograd_test.metallib build/$$dir --simd-winograd-round; \
 	done
 
 # Full-frame forced-SIMD A/B in one process: direct 3x3 vs exact Winograd,

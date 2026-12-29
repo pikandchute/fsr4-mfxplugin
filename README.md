@@ -42,6 +42,8 @@ Use `--stock-shaders` with either shader compiler in a separate build directory 
 
 ### Pre-M5 SIMD optimizations
 
+Build 8 speeds up convolution rounding in Full, Full RG, Lite and Lite RG on the SIMD backend. The runtime checks the GPU and model weights before enabling the optimization. Downsampling, the M5 MPP path and model versions are unchanged. See the [full-frame tests](docs/benchmarks/simd-rounding.md) for measurements with forced SIMD on M5.
+
 Build 6 uses compact INT8 staging for downsampling in all four plugins. Eligible frames can read Depth32Float directly. Lite and Lite RG can convert color inline, and both RG plugins can resolve inline and skip an unused reprojection write. The runtime selects these paths automatically. No settings changes are required.
 
 ### Sparkle updates

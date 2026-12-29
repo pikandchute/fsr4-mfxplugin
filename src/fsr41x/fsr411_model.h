@@ -27,6 +27,7 @@ enum : u32 {
     kFp32Expansion = 2u,
     kFp32Residual = 4u,
     kFp32Transpose = 8u,
+    kSimdHalfRound = 16u, // Proven stages may round via half(1536 + x).
     kFp32FirstConv = 32u,
 };
 
@@ -185,7 +186,8 @@ struct PassSpecialization {
 
 // Prove against the actual cache bytes. The conservative bound covers
 // every signed INT8 operand, all partial sums, and the residual numerator.
-inline u32 prove_fp32_epilogues(const void *blob, std::size_t size, const PassParams &p, bool lite = false) {
+inline u32 prove_fp32_epilogues(const void *blob, std::size_t size, const PassParams &p, bool lite = false,
+                                bool halfRound = false) {
     const u32 nf = p.input.channels;
     if (nf != 16 && nf != 32 && nf != 64) return 0;
     const auto *weights = static_cast<const std::int8_t *>(blob);
@@ -206,7 +208,9 @@ inline u32 prove_fp32_epilogues(const void *blob, std::size_t size, const PassPa
                 const i32 w = weights[weightOffset + input * columns + column];
                 magnitude += 128 * (w < 0 ? -w : w);
             }
-            if (magnitude > (1 << 24)) return false;
+            // All eligible shifts are <= 9. Reserve enough exact FP32
+            // integer range for the offset even at the largest shift.
+            if (magnitude + (halfRound ? (1536 << 9) : 0) > (1 << 24)) return false;
         }
         return true;
     };

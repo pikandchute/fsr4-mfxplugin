@@ -34,13 +34,15 @@ fsr411::Frame frame(const Inputs &in, id<MTLTexture> output, unsigned rw, unsign
 }
 
 int main(int argc, char **argv) { @autoreleasepool { try {
-    require(argc >= 2, "usage: fsr411_simd_ab ROOT [--compare-root OLD_ROOT] [--rounds N] [--size RW RH UW UH] [--models lite,exact,lossy2]");
+    require(argc >= 2, "usage: fsr411_simd_ab ROOT [--compare-root OLD_ROOT] [--rounds N] [--size RW RH UW UH] [--models lite,fast,exact,lossy2,lite-rg,full-rg] [--verify-sequence]");
     const std::string root = argv[1];
     std::string compareRoot;
+    bool verifySequence = false;
     unsigned rounds = 30, rw = 1000, rh = 648, uw = 1712, uh = 1112; std::string models = "lite,exact,lossy2";
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--compare-root" && i+1 < argc) compareRoot = argv[++i];
+        else if (a == "--verify-sequence") verifySequence = true;
         else if (a == "--rounds" && i+1 < argc) rounds = unsigned(std::stoul(argv[++i]));
         else if (a == "--size" && i+4 < argc) { rw = std::stoul(argv[++i]); rh = std::stoul(argv[++i]); uw = std::stoul(argv[++i]); uh = std::stoul(argv[++i]); }
         else if (a == "--models" && i+1 < argc) models = argv[++i];
@@ -48,7 +50,7 @@ int main(int argc, char **argv) { @autoreleasepool { try {
     }
     require(rounds >= 2 && rounds <= 10000, "rounds must be 2..10000");
     id<MTLDevice> dev; auto queue = device_queue(dev, MTLGPUFamilyApple7, "Apple7+ GPU required");
-    const auto inputs = bench::inputs(dev, rw, rh, 0x41a8u, true);
+    auto inputs = bench::inputs(dev, rw, rh, 0x41a8u, true);
     // Variant A must load its sessions while Winograd is disabled; the runtime
     // caches its device decision on the first SIMD library load.
     if (compareRoot.empty()) setenv("FSR4_SIMD_WINOGRAD", "0", 1);
@@ -57,20 +59,27 @@ int main(int argc, char **argv) { @autoreleasepool { try {
     struct Model { std::string name; bool lite; fsr411::Profile profile; };
     std::vector<Model> list;
     for (const auto &m : std::vector<Model>{{"lite",true,fsr411::Profile::Int8Lite},{"exact",false,fsr411::Profile::Exact},
-                                           {"lossy2",false,fsr411::Profile::Lossy2}})
+                                           {"fast",false,fsr411::Profile::ExactFast},{"lite-rg",true,fsr411::Profile::Int8Lite},
+                                           {"full-rg",false,fsr411::Profile::ExactFast},{"lossy2",false,fsr411::Profile::Lossy2}})
         if (("," + models + ",").find("," + m.name + ",") != std::string::npos) list.push_back(m);
     require(!list.empty(), "no models selected");
     struct State { fsr411::View view[2]; id<MTLTexture> output[2]; fsr411::Options options;
                    std::vector<double> neural[2], reused[2], ratio; };
     std::vector<State> states(list.size());
-    auto encode = [&](fsr411::Runtime &rt, State &s, unsigned v, unsigned index) {
+    auto encode = [&](fsr411::Runtime &rt, State &s, unsigned v, unsigned index, bool sequence = false) {
         auto cb = [queue commandBuffer]; std::string error;
-        require(rt.encode(cb, s.view[v], frame(inputs, s.output[v], rw, rh, uw, uh, index), s.options, error), error);
+        auto f = frame(inputs, s.output[v], rw, rh, uw, uh, index);
+        if (sequence) {
+            f.input.reset = index == 0 || index == 9;
+            jitter(index, f.input.jitterX, f.input.jitterY);
+        }
+        require(rt.encode(cb, s.view[v], f, s.options, error), error);
         return std::make_pair(commit_timed(cb), s.view[v].skippedInference);
     };
     for (size_t i = 0; i < list.size(); ++i) {
         auto &s = states[i];
         if (list[i].lite) s.options = fsr412::Options(); else s.options.profile = list[i].profile;
+        s.options.reducedGrid.enabled = list[i].name.find("-rg") != std::string::npos;
         s.options.backend = fsr411::Backend::Simd;
         s.options.allowCompile = compareRoot.empty();
         s.options.optimize = 1;
@@ -82,6 +91,34 @@ int main(int argc, char **argv) { @autoreleasepool { try {
     fsr411::Runtime winograd(dev, root, root + "/build");
     fsr411::Runtime *rt[2] = {&direct, &winograd};
     for (auto &s : states) encode(winograd, s, 1, 0);
+    auto identicalState = [&](State &s) {
+        auto &a = s.view[0], &b = s.view[1];
+        if (readback(queue,s.output[0],8) != readback(queue,s.output[1],8)) return false;
+        if (s.options.reducedGrid.enabled) {
+            if (!a.rgIW || a.rgParity != b.rgParity) return false;
+            return readback(queue,a.rgParity ? a.reprojected : a.history,8) ==
+                   readback(queue,b.rgParity ? b.reprojected : b.history,8) &&
+                   readback(queue,a.rgRecurrent[a.rgParity],4) == readback(queue,b.rgRecurrent[b.rgParity],4);
+        }
+        return readback(queue,a.history,8) == readback(queue,b.history,8)
+            && readback(queue,a.recurrent,4) == readback(queue,b.recurrent,4);
+    };
+    // Keep readbacks out of the timed pairs. Exercise long history and a mid-stream reset.
+    if (verifySequence) {
+        const auto original = inputs;
+        for (unsigned index = 0; index < 12; ++index) @autoreleasepool {
+            inputs = bench::inputs(dev, rw, rh, 0x41a8u + index, true);
+            for (size_t i = 0; i < list.size(); ++i) {
+                auto &s = states[i];
+                const auto a = encode(direct,s,0,index,true);
+                const auto b = encode(winograd,s,1,index,true);
+                require(a.second == b.second && identicalState(s),
+                        list[i].name + " differs on sequence frame " + std::to_string(index));
+            }
+        }
+        inputs = original;
+        std::puts("12-frame sequence: output/history/recurrent IDENTICAL on every frame");
+    }
     // Warm both, then measure. Pairs alternate order: A,B then B,A.
     for (unsigned round = 0; round < rounds + 2; ++round)
         for (size_t i = 0; i < list.size(); ++i) for (unsigned index = 0; index < 2; ++index) {
@@ -99,9 +136,7 @@ int main(int argc, char **argv) { @autoreleasepool { try {
     bool identical = true;
     for (size_t i = 0; i < list.size(); ++i) {
         auto &s = states[i];
-        const bool same = readback(queue,s.output[0],8) == readback(queue,s.output[1],8)
-            && readback(queue,s.view[0].history,8) == readback(queue,s.view[1].history,8)
-            && readback(queue,s.view[0].recurrent,4) == readback(queue,s.view[1].recurrent,4);
+        const bool same = identicalState(s);
         identical &= same;
         const double a = median(s.neural[0]), b = median(s.neural[1]);
         const char *first = compareRoot.empty() ? "direct" : "before";
@@ -121,7 +156,7 @@ int main(int argc, char **argv) { @autoreleasepool { try {
     }
     NSDictionary *report = @{@"device":dev.name,@"scope":@"full frame command buffer, forced SIMD, interleaved in one process",
         @"render":@[@(rw),@(rh)],@"output":@[@(uw),@(uh)],@"rounds":@(rounds),
-        @"shader_compare_root":fsr411::ns(compareRoot),
+        @"sequence_frames":@(verifySequence ? 12 : 0), @"shader_compare_root":fsr411::ns(compareRoot),
         @"low_power_mode":@(NSProcessInfo.processInfo.lowPowerModeEnabled),
         @"thermal_state_end":@(NSProcessInfo.processInfo.thermalState),@"models":rows};
     NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:nil];

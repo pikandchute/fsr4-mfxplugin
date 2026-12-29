@@ -5,6 +5,14 @@ simdgroup matrices with exact float accumulation. It does not require M5's
 INT8 tensor instructions and does not replace the model with a floating-point
 network.
 
+## Current convolution rounding
+
+The SIMD runtime now checks whether each convolution stage can round via
+a half conversion with a 1536 offset. Compact downsampling stays on its
+integer path. See [full-frame validation](benchmarks/simd-rounding.md) for
+the proof, fallback behavior and paired GPU measurements. The earlier
+measurements below describe the kernels at the time of each test.
+
 ## Changes
 
 - `src/fsr411_simd.metal`: port the M5 MPP vector integer quantizer to the

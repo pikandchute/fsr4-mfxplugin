@@ -3,12 +3,39 @@
 #pragma once
 #include "fsr411_model.h"
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <vector>
 
 namespace fsr411 {
+
+// WinMac-style rounding offsets occupy only the otherwise unused widened
+// bias slots. The packed model stays intact for integer fallback. The proof
+// validates each enabled table's span, shifts and exact FP32 range, including
+// both 3x3 banks and every transpose tap. Never call for downsampling.
+inline uint32_t prepare_simd_rounding(const void *blob, size_t bytes, const PassParams &p,
+                                      bool lite, _Float16 *widened) {
+    const auto proven = prove_fp32_epilogues(blob, bytes, p, lite, true);
+    if (!proven) return 0;
+    const auto *raw = static_cast<const uint8_t *>(blob);
+    const uint32_t nf = p.input.channels;
+    auto prepare = [&](unsigned layer, unsigned count, unsigned q) {
+        for (unsigned c = 0; c < count; ++c) {
+            int32_t bias;
+            std::memcpy(&bias, raw + p.biases[layer] + c * sizeof(bias), sizeof(bias));
+            const unsigned shift = p.q[q + (layer >= 2 && c >= count / 2)].rightShift;
+            const float offset = 1536.f + std::ldexp(float(bias), -int(shift));
+            std::memcpy(widened + p.biases[layer] + 2 * c, &offset, sizeof(offset));
+        }
+    };
+    if (proven & kFp32FirstConv) prepare(0, nf == 64 ? 32 : 16, 0);
+    if (proven & kFp32Expansion) prepare(1, 2 * nf, 1);
+    if (proven & kFp32Residual) prepare(2, nf, 2);
+    if (proven & kFp32Transpose) prepare(3, nf / 2, 4);
+    return proven | kSimdHalfRound;
+}
 
 // CNB/NF16 (one bank), NF32 (first 16-channel bank), and NF64 (first two
 // 16-channel banks) qualify. Bypass channels are not convolved. weights[1/2]

@@ -5,8 +5,7 @@
 // accumulate in float: model importers verify 128 * sum|w| < 2^24 per
 // output column (Lite: 410,112 Normal / 636,672 Ultra), so every partial
 // float sum is the exact integer in any association order. Biases,
-// residuals and the INT32 epilogue (fsr411::finish) are applied in integers,
-// so the result is byte-identical to the scalar backend.
+// residuals and rounding use host-proven FP32 or the INT32 fallback.
 //
 // The epilogue addresses the two elements each lane owns in an 8x8 matrix.
 // That ownership is the Apple7+ layout used by lane_origin(); the host runs
@@ -97,30 +96,65 @@ __attribute__((always_inline)) inline float pow2_negative(uint bits) {
     return as_type<float>((127u - bits) << 23u);
 }
 
+// WinMac's offset trick (sahib453/WinMac, tools/metal/fsr4/simd_kernels.metal).
+// Half spacing is one throughout [1024,2048). Adding an even integer
+// preserves tie parity. The low byte is the two's-complement INT8 result.
+// Values beyond this interval saturate to the same endpoint.
+constant half kRoundBase = 1536.h;
+__attribute__((always_inline)) inline half2 round_shifted(float2 acc, float2 offset, fsr411::Epilogue q) {
+    const half2 encoded = half2(fma(acc, float2(pow2_negative(q.rightShift)), offset));
+    return clamp(encoded, half2((q.flags & fsr411::kReluBeforeRound) ? kRoundBase : kRoundBase - 128.h),
+                 half2(kRoundBase + 127.h));
+}
+
+__attribute__((always_inline)) inline ushort pack_shifted(half2 encoded) {
+    return as_type<ushort>(uchar2(as_type<ushort2>(encoded) & 255u));
+}
+
+// The stage proof selects one representation at specialization time.
+struct ConvBias { int2 integer; float2 offset; };
+template <uint PROOF>
+__attribute__((always_inline)) inline ConvBias conv_bias(device const uchar *weights, device const half *wh,
+                                                         uint offset, uint channel) {
+    if (fp32_epilogue<PROOF>() && fp32_epilogue<fsr411::kSimdHalfRound>())
+        return {int2(0), *(device const float2 *)(wh + offset + 2u * channel)};
+    return {load_bias2(weights, offset, channel), float2(0)};
+}
+
 // No residual: first convolution and ReLU expansion.
 // rint(max(x, 0)) == max(rint(x), 0), so ReLU folds into the lower clamp.
 template <uint PROOF>
-__attribute__((always_inline)) inline half2 quantize2(float2 acc, int2 bias, fsr411::Epilogue q) {
+__attribute__((always_inline)) inline half2 quantize2(float2 acc, ConvBias bias, fsr411::Epilogue q) {
     if (fp32_epilogue<PROOF>()) {
-        const float2 value = rint((acc + float2(bias)) * pow2_negative(q.rightShift));
+        if (fp32_epilogue<fsr411::kSimdHalfRound>())
+            return round_shifted(acc, bias.offset, q) - kRoundBase;
+        const float2 value = rint((acc + float2(bias.integer)) * pow2_negative(q.rightShift));
         return half2(clamp(value, (q.flags & fsr411::kReluBeforeRound) ? 0.0f : -128.0f, 127.0f));
     }
-    return half2(finish2(int2(acc), bias, int2(0), q));
+    return half2(finish2(int2(acc), bias.integer, int2(0), q));
 }
 
-// Residual or skip epilogue. The proof bounds the combined numerator.
+// CT consumes the fragment, while CNB/FNB and the final transpose
+// store the packed bytes. Specialization removes the unused representation.
+struct ConvResult { half2 channels; ushort packed; };
 template <uint PROOF>
-__attribute__((always_inline)) inline int2 quantize2_residual(float2 acc, int2 bias, float2 residual, fsr411::Epilogue q) {
+__attribute__((always_inline)) inline ConvResult quantize2_residual(float2 acc, ConvBias bias, float2 residual, fsr411::Epilogue q) {
+    int2 value;
     if (fp32_epilogue<PROOF>()) {
-        const float2 numerator = fma(residual, float(1u << q.residualShift), acc + float2(bias));
-        return int2(clamp(rint(numerator * pow2_negative(q.rightShift)), -128.0f, 127.0f));
-    }
-    return finish2(int2(acc), bias, int2(residual), q);
+        if (fp32_epilogue<fsr411::kSimdHalfRound>()) {
+            const float scale = float(1u << q.residualShift) * pow2_negative(q.rightShift);
+            const half2 encoded = round_shifted(acc, fma(residual, float2(scale), bias.offset), q);
+            return {encoded - kRoundBase, pack_shifted(encoded)};
+        }
+        const float2 numerator = fma(residual, float(1u << q.residualShift), acc + float2(bias.integer));
+        value = int2(clamp(rint(numerator * pow2_negative(q.rightShift)), -128.0f, 127.0f));
+    } else value = finish2(int2(acc), bias.integer, int2(residual), q);
+    return {half2(value), pack2(value.x, value.y)};
 }
 
 // Requantize one accumulator fragment into an INT8-valued half fragment.
 template <uint PROOF>
-__attribute__((always_inline)) inline hmat requant(thread fmat &acc, int2 bias, fsr411::Epilogue q) {
+__attribute__((always_inline)) inline hmat requant(thread fmat &acc, ConvBias bias, fsr411::Epilogue q) {
     const half2 value = quantize2<PROOF>(float2(acc.thread_elements()[0], acc.thread_elements()[1]), bias, q);
     hmat r;
     r.thread_elements()[0] = value.x;
@@ -205,7 +239,7 @@ __attribute__((always_inline)) inline hmat half_fragment(half2 value) {
     return result;
 }
 template <uint PROOF>
-__attribute__((always_inline)) inline hmat requant_values(float2 acc, int2 bias, fsr411::Epilogue q) {
+__attribute__((always_inline)) inline hmat requant_values(float2 acc, ConvBias bias, fsr411::Epilogue q) {
     return half_fragment(quantize2<PROOF>(acc, bias, q));
 }
 
@@ -368,10 +402,10 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
             for (uint n = 0; n < 2u; ++n) {
                 const uint ch = b * 16u + n * 8u + lo.x;
                 const uint px = uint(x0) + sx + 2u * lo.y;
-                const int2 b00 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px,y),ch);
-                const int2 b01 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px+1u,y),ch);
-                const int2 b10 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px,y+1u),ch);
-                const int2 b11 = load_bias2(weights, fsr411::first_tap_bias_offset(p,px+1u,y+1u),ch);
+                const ConvBias b00 = conv_bias<fsr411::kFp32FirstConv>(weights, wh, fsr411::first_tap_bias_offset(p,px,y),ch);
+                const ConvBias b01 = conv_bias<fsr411::kFp32FirstConv>(weights, wh, fsr411::first_tap_bias_offset(p,px+1u,y),ch);
+                const ConvBias b10 = conv_bias<fsr411::kFp32FirstConv>(weights, wh, fsr411::first_tap_bias_offset(p,px,y+1u),ch);
+                const ConvBias b11 = conv_bias<fsr411::kFp32FirstConv>(weights, wh, fsr411::first_tap_bias_offset(p,px+1u,y+1u),ch);
                 a1[0][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p00.xy : v.p00.zw, b00, p.q[0]);
                 a1[1][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p01.xy : v.p01.zw, b01, p.q[0]);
                 a1[2][2u*b+n] = requant_values<fsr411::kFp32FirstConv>(n == 0u ? v.p10.xy : v.p10.zw, b10, p.q[0]);
@@ -405,7 +439,7 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
 #pragma clang loop unroll(full)
                 for (uint m = 0; m < MB; ++m) {
                     const uint px = uint(x0) + m * 8u + lo.y;
-                    const int2 bias = load_bias2(weights, fsr411::first_tap_bias_offset(p,px,y),ch);
+                    const ConvBias bias = conv_bias<fsr411::kFp32FirstConv>(weights, wh, fsr411::first_tap_bias_offset(p,px,y),ch);
                     a1[m][2u * b + n] = requant<fsr411::kFp32FirstConv>(acc[m][n], bias, p.q[0]);
                 }
             }
@@ -432,7 +466,7 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
         hmat w[KB];
 #pragma clang loop unroll(full)
         for (uint kb = 0; kb < KB; ++kb) simdgroup_load(w[kb], w1 + kb * 8u * N1 + nb * 8u, N1);
-        const int2 bias = load_bias2(weights, p.biases[1], nb * 8u + lo.x);
+        const ConvBias bias = conv_bias<fsr411::kFp32Expansion>(weights, wh, p.biases[1], nb * 8u + lo.x);
         hmat a2[MB];
 #pragma clang loop unroll(full)
         for (uint m = 0; m < MB; ++m) {
@@ -457,22 +491,21 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
 #pragma clang loop unroll(full)
     for (uint ob = 0; ob < KB; ++ob) {
         const uint ch = ob * 8u + lo.x;
-        const int2 bias = load_bias2(weights, p.biases[2], ch);
-        const fsr411::Epilogue q = ch < NF / 2u ? p.q[2] : p.q[3];
+        const ConvBias bias = conv_bias<fsr411::kFp32Residual>(weights, wh, p.biases[2], ch);
+        const fsr411::Epilogue q = ob * 8u < NF / 2u ? p.q[2] : p.q[3];
 #pragma clang loop unroll(full)
         for (uint m = 0; m < MB; ++m) {
             const uint px = WINOGRAD ? 2u * lo.y + (m & 1u) : m * 8u + lo.y;
             const uint py = WINOGRAD ? m / 2u : 0u;
             threadgroup const half *r = ch < BC ? centre + (py * WW + px) * BC + ch : bypass + (py * TW + px) * BY + (ch - BC);
-            const int2 value = quantize2_residual<fsr411::kFp32Residual>(
+            const auto value = quantize2_residual<fsr411::kFp32Residual>(
                 float2(out[m][ob].thread_elements()[0], out[m][ob].thread_elements()[1]), bias, float2(r[0], r[1]), q);
             if (UPSAMPLE) {
-                a3[m][ob].thread_elements()[0] = half(value.x);
-                a3[m][ob].thread_elements()[1] = half(value.y);
+                a3[m][ob] = half_fragment(value.channels);
             } else {
                 const uint x = uint(x0) + sx + px, oy = y + py;
                 if (x < p.output.width && oy < p.output.height)
-                    *(device ushort *)(scratch + fsr411::tensor_address(p.output, x, oy, ch)) = pack2(value.x, value.y);
+                    *(device ushort *)(scratch + fsr411::tensor_address(p.output, x, oy, ch)) = value.packed;
             }
         }
     }
@@ -487,8 +520,8 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
 #pragma clang loop unroll(full)
         for (uint kb = 0; kb < KB; ++kb) simdgroup_load(w[kb], w3 + kb * 8u * N3 + nb * 8u, N3);
         const uint n = nb * 8u + lo.x, tap = n / OUT, oc = n % OUT;
-        const int2 bias = load_bias2(weights, p.biases[3], oc);
-        const fsr411::Epilogue q = oc < OUT / 2u ? p.q[4] : p.q[5];
+        const ConvBias bias = conv_bias<fsr411::kFp32Transpose>(weights, wh, p.biases[3], oc);
+        const fsr411::Epilogue q = (nb * 8u) % OUT < OUT / 2u ? p.q[4] : p.q[5];
 #pragma clang loop unroll(full)
         for (uint m = 0; m < MB; ++m) {
             fmat t = zero();
@@ -501,9 +534,9 @@ __attribute__((always_inline)) inline void block(device uchar *scratch, device c
             float2 residual(0.0f);
             if (ox < p.skip.width && oy < p.skip.height)
                 residual = float2(as_type<char2>(*(device const ushort *)(scratch + fsr411::tensor_address(p.skip, ox, oy, oc))));
-            const int2 value = quantize2_residual<fsr411::kFp32Transpose>(
+            const auto value = quantize2_residual<fsr411::kFp32Transpose>(
                 float2(t.thread_elements()[0], t.thread_elements()[1]), bias, residual, q);
-            *(device ushort *)(scratch + fsr411::tensor_address(p.output, ox, oy, oc)) = pack2(value.x, value.y);
+            *(device ushort *)(scratch + fsr411::tensor_address(p.output, ox, oy, oc)) = value.packed;
         }
     }
 }
@@ -641,4 +674,19 @@ kernel void fsr411_simd_probe(device const half *a [[buffer(0)]], device const h
     for (uint i = lane; i < 64u; i += 32u) out[i] = int(result[i]);
     ok = ok && uint(written[index]) == index && uint(written[index + 1u]) == index + 1u;
     out[64u + lane] = ok ? 1 : 0;
+}
+
+// Exercise ties of either parity, both clamp edges and the packed byte
+// representation for every shift accepted by prove_fp32_epilogues.
+kernel void fsr411_simd_round_probe(device atomic_uint &errors [[buffer(0)]],
+                                    uint2 gid [[thread_position_in_grid]]) {
+    using namespace fsr411_simd;
+    const uint shift = gid.y + 6u;
+    const int n = int(gid.x) - (1 << 17);
+    const int2 pair(n, -n);
+    const fsr411::Epilogue q = {0u, 0u, shift, 0u};
+    const half2 encoded = round_shifted(float2(pair), float2(kRoundBase), q);
+    const int2 exact = finish2(pair, int2(0), int2(0), q);
+    if (any(encoded - kRoundBase != half2(exact)) || pack_shifted(encoded) != pack2(exact.x, exact.y))
+        atomic_fetch_add_explicit(&errors, 1u, memory_order_relaxed);
 }

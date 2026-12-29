@@ -42,7 +42,7 @@ def apply_neural_tiling(source: str,header: str|None=None) -> str:
     count=0
     for match in re.finditer(r'\bkernel\s+void\s+(\w+)\s*\(',source):
         name=match[1]
-        if name in ('fsr411_mpp_chain_probe','fsr411_simd_probe'):
+        if name in ('fsr411_mpp_chain_probe','fsr411_simd_probe','fsr411_simd_round_probe'):
             continue
         start=match.end()-1
         end=balanced_end(source,start,message='unterminated native Metal kernel signature')
